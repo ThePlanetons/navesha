@@ -2,8 +2,11 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
+import { toast } from "sonner";
+
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 
 import { ImageIcon, Package2, Pencil, Plus, Trash2, } from "lucide-react";
@@ -18,10 +21,21 @@ import { Separator } from "@/components/ui/separator";
 import { PopularCollection } from "../../collection-form";
 import CollectionProductForm, { CollectionProduct } from "./collection-product-form";
 import ImagesManager from "../../images-manager";
+import { getCollectionWithProducts } from "../actions";
 
 type Props = {
   slug: string;
 };
+
+/** The product's thumbnail, or else its first image by sort order. */
+function coverImage(product: CollectionProduct) {
+  const images = product.collection_product_images ?? [];
+
+  return (
+    images.find((image) => image.image_role === "thumbnail") ??
+    [...images].sort((a, b) => a.sort_order - b.sort_order)[0]
+  )?.image_url;
+}
 
 export default function CollectionProductsPage({ slug, }: Props) {
   const router = useRouter();
@@ -31,38 +45,25 @@ export default function CollectionProductsPage({ slug, }: Props) {
 
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchCollection();
-    fetchProducts();
-  }, []);
+  // Loads the collection and its products (with images) in one server
+  // action. Later refreshes keep the current cards on screen instead of
+  // flashing the skeleton.
+  const fetchProducts = useCallback(async () => {
+    const result = await getCollectionWithProducts(slug);
 
-  const fetchCollection = async () => {
-    const response = await fetch(
-      `/api/admin/featured-collections/by-slug/${slug}`
-    );
-
-    const data = await response.json();
-
-    setCollection(data);
-  };
-
-  const fetchProducts = async () => {
-    try {
-      setLoading(true);
-
-      const response = await fetch(
-        `/api/admin/featured-collections/collection-products/by-slug/${slug}`
-      );
-
-      const data = await response.json();
-
-      setProducts(data || []);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
+    if (result.ok) {
+      setCollection(result.collection);
+      setProducts(result.products);
+    } else {
+      toast.error(result.error);
     }
-  };
+
+    setLoading(false);
+  }, [slug]);
+
+  useEffect(() => {
+    fetchProducts();
+  }, [fetchProducts]);
 
   if (!collection) return null;
 
@@ -199,18 +200,18 @@ export default function CollectionProductsPage({ slug, }: Props) {
                 }
               >
                 {/* Banner */}
-                <div
-                  className="
-                      relative flex
-                      h-32 items-center
-                      justify-center
-                      overflow-hidden
-                      bg-gradient-to-br
-                      from-muted
-                      to-muted/40
-                    "
-                >
-                  <Package2 className="h-16 w-16 text-muted-foreground/30" />
+                <div className="relative flex h-56 items-center justify-center overflow-hidden bg-gradient-to-br from-muted to-muted/40">
+                  {coverImage(product) ? (
+                    <Image
+                      src={coverImage(product)!}
+                      alt={product.name}
+                      fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
+                      className="object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  ) : (
+                    <Package2 className="h-16 w-16 text-muted-foreground/30" />
+                  )}
 
                   <div className="absolute left-4 top-4">
                     <Badge variant={product.is_active ? "default" : "secondary"} className="rounded-full">
@@ -271,8 +272,8 @@ export default function CollectionProductsPage({ slug, }: Props) {
                         </DialogContent>
                       </Dialog>
 
-                      {/* Images */}
-                      <Dialog>
+                      {/* Images: refresh the cover when the dialog closes */}
+                      <Dialog onOpenChange={(open) => { if (!open) fetchProducts(); }}>
                         <DialogTrigger asChild>
                           <Button variant="outline" className="size-12 rounded-full" onClick={(e) => { e.stopPropagation(); }}>
                             <ImageIcon className="!h-6 !w-6" />

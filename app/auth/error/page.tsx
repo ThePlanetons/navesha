@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import Link from "next/link";
 import { Suspense } from "react";
 
 async function ErrorContent({
@@ -10,15 +11,18 @@ async function ErrorContent({
 
   return (
     <>
-      {params?.error ? (
-        <p className="text-sm text-muted-foreground">
-          Code error: {params.error}
-        </p>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          An unspecified error occurred.
-        </p>
-      )}
+      <p className="text-sm text-muted-foreground">
+        {params?.error || "An unspecified error occurred."}
+      </p>
+
+      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+        <Link href="/auth/forgot-password" className="font-medium underline underline-offset-4">
+          Send a new reset link
+        </Link>
+        <Link href="/auth/login" className="font-medium underline underline-offset-4">
+          Back to login
+        </Link>
+      </div>
     </>
   );
 }

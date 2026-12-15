@@ -3,6 +3,22 @@ import { NextResponse, type NextRequest } from "next/server";
 import { hasEnvVars } from "../utils";
 
 export async function updateSession(request: NextRequest) {
+  // An auth email link that failed (expired, already used, or a redirect
+  // Supabase did not allow) lands on the Site URL with ?error_code=...
+  // Show it on the error page instead of silently opening the home page.
+  const { pathname: path, searchParams } = request.nextUrl;
+
+  if (searchParams.has("error_code") && !path.startsWith("/auth/")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/auth/error";
+    url.search = "";
+    url.searchParams.set(
+      "error",
+      searchParams.get("error_description") ?? searchParams.get("error_code")!
+    );
+    return NextResponse.redirect(url);
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -60,6 +76,9 @@ export async function updateSession(request: NextRequest) {
   if (isProtectedRoute && !user) {
     const url = request.nextUrl.clone();
     url.pathname = "/auth/login";
+    // Remember where the user was going, to send them back after login.
+    url.search = "";
+    url.searchParams.set("next", pathname + request.nextUrl.search);
     return NextResponse.redirect(url);
   }
 

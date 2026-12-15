@@ -41,7 +41,7 @@ export default function ProductCard({ product, collectionSlug }: ProductCardProp
   )?.image_url;
 
   const { addToCart } = useCart();
-  const { prices } = usePosterPrices();
+  const { prices, ready } = usePosterPrices();
 
   const [selectedSize, setSelectedSize] = useState<keyof PosterPrices>("A3");
 
@@ -65,15 +65,19 @@ export default function ProductCard({ product, collectionSlug }: ProductCardProp
           </h3>
 
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-muted-foreground text-sm line-through">
-                ₹{comparePrice}
-              </span>
+            {ready ? (
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground text-sm line-through">
+                  ₹{comparePrice}
+                </span>
 
-              <span className="text-lg font-bold">
-                ₹{prices[selectedSize]}
-              </span>
-            </div>
+                <span className="text-lg font-bold">
+                  ₹{prices[selectedSize]}
+                </span>
+              </div>
+            ) : (
+              <div className="h-6 w-24 animate-pulse rounded bg-muted" />
+            )}
 
             {/* Size Selection */}
             <div

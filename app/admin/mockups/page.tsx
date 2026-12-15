@@ -12,10 +12,10 @@ import { Separator } from "@/components/ui/separator";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle, AlertDialogTrigger, } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 
 import { AlertTriangle, Pencil, Plus, Trash2 } from "lucide-react";
 import MockupForm from "./mockup-form";
+import { PosterArea } from "../featured-collections/type";
 
 export type Mockup = {
   id: string;
@@ -23,6 +23,7 @@ export type Mockup = {
   image_url: string;
   sort_order: number;
   is_active: boolean;
+  poster_area?: PosterArea | null;
 
   image_exists?: boolean;
 };
@@ -117,7 +118,7 @@ export default function Page() {
               </Button>
             </DialogTrigger>
 
-            <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 sm:max-w-lg gap-0 [&>button]:top-3 [&>button]:right-4">
+            <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 sm:max-w-2xl gap-0 [&>button]:top-3 [&>button]:right-4">
               <DialogHeader className="shrink-0 px-4 py-3 text-left">
                 <DialogTitle className="text-xl">
                   Create Mockup
@@ -228,7 +229,7 @@ export default function Page() {
                       </Button>
                     </DialogTrigger>
 
-                    <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 sm:max-w-lg gap-0 [&>button]:top-3 [&>button]:right-4">
+                    <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 sm:max-w-2xl gap-0 [&>button]:top-3 [&>button]:right-4">
                       <DialogHeader className="shrink-0 px-4 py-3 text-left">
                         <DialogTitle className="text-xl">
                           Update Mockup

@@ -14,9 +14,25 @@ export async function PUT(request: NextRequest, context: { params: Params }) {
 
     const body = await request.json();
 
+    const roles = ["thumbnail", "gallery", "zoom"];
+    const sortOrder = Number(body.sort_order);
+
+    if (!roles.includes(body.image_role) || !Number.isFinite(sortOrder)) {
+      return NextResponse.json(
+        { error: "Invalid image role or sort order" },
+        { status: 400 }
+      );
+    }
+
+    // (This used to write a non-existent "image_type" column, so updates
+    // never saved.)
     const { data, error } = await supabaseAdmin
       .from("collection_images")
-      .update({ image_type: body.image_type, })
+      .update({
+        image_role: body.image_role,
+        sort_order: sortOrder,
+        ...(body.mockup_id !== undefined && { mockup_id: body.mockup_id }),
+      })
       .eq("id", id)
       .select()
       .single();

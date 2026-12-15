@@ -1,14 +1,19 @@
 import { CartProvider } from "@/contexts/cart-provider";
 import { PosterPricesProvider } from "@/contexts/poster-prices-provider";
+import { getPosterPrices } from "@/lib/poster-prices";
 
 import NavbarWrapper from "./_components/navbar-wrapper";
 import Footer from "./_components/footer";
 
-export default function PublicLayout({ children }: { children: React.ReactNode }) {
+export default async function PublicLayout({ children }: { children: React.ReactNode }) {
+  // Loaded on the server so prices are in the first paint (no ₹0 flash).
+  // If this fails, the provider retries in the browser.
+  const initialPrices = await getPosterPrices().catch(() => null);
+
   return (
     <>
       <CartProvider>
-        <PosterPricesProvider>
+        <PosterPricesProvider initialPrices={initialPrices}>
           <NavbarWrapper />
 
           <main>

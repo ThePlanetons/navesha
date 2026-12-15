@@ -1,22 +1,9 @@
 "use client";
 
-import {
-  Badge,
-} from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-
-import {
-  CreditCard,
-  CalendarDays,
-  Receipt,
-  ShieldCheck,
-} from "lucide-react";
+import { CreditCard, CalendarDays, Receipt, ShieldCheck } from "lucide-react";
 
 type Props = {
   order: {
@@ -28,9 +15,7 @@ type Props = {
   };
 };
 
-export function PaymentCard({
-  order,
-}: Props) {
+export function PaymentCard({ order }: Props) {
   const isPaid = !!order.paid_at;
 
   return (
@@ -53,23 +38,15 @@ export function PaymentCard({
             </p>
 
             <p className="mt-1 font-semibold">
-              {isPaid
-                ? "Payment Received"
-                : "Awaiting Payment"}
+              {isPaid ? "Payment Received" : "Awaiting Payment"}
             </p>
           </div>
 
           <Badge
             className="rounded-full"
-            variant={
-              isPaid
-                ? "default"
-                : "secondary"
-            }
+            variant={isPaid ? "default" : "secondary"}
           >
-            {isPaid
-              ? "Paid"
-              : "Pending"}
+            {isPaid ? "Paid" : "Pending"}
           </Badge>
         </div>
 
@@ -82,9 +59,8 @@ export function PaymentCard({
               Payment Method
             </p>
 
-            <p className="font-medium">
-              {order.payment_method ??
-                "Razorpay"}
+            <p className="font-medium capitalize">
+              {order.payment_method ?? "Razorpay"}
             </p>
           </div>
         </div>
@@ -99,8 +75,7 @@ export function PaymentCard({
             </p>
 
             <p className="break-all font-mono text-sm">
-              {order.razorpay_payment_id ??
-                "-"}
+              {order.razorpay_payment_id ?? "-"}
             </p>
           </div>
         </div>
@@ -115,8 +90,7 @@ export function PaymentCard({
             </p>
 
             <p className="break-all font-mono text-sm">
-              {order.razorpay_order_id ??
-                "-"}
+              {order.razorpay_order_id ?? "-"}
             </p>
           </div>
         </div>
@@ -131,13 +105,10 @@ export function PaymentCard({
             </p>
 
             <p className="font-medium">
-              {order.paid_at
-                ? new Date(order.paid_at).toLocaleString()
-                : "-"}
+              {order.paid_at ? new Date(order.paid_at).toLocaleString() : "-"}
             </p>
           </div>
         </div>
-
       </CardContent>
     </Card>
   );

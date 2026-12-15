@@ -2,23 +2,22 @@
 
 "use client";
 
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from "react";
 
-import { createClient } from "@/lib/supabase/client";
+import type { PosterPrices } from "@/lib/poster-prices";
 
-export type PosterPrices = {
-  A3: number;
-  A4: number;
-  A5: number;
-};
+import { loadPosterPrices } from "./poster-prices-actions";
+
+export type { PosterPrices };
 
 type PosterPricesContextType = {
   prices: PosterPrices;
-  loading: boolean;
+  /** False until real prices are known; prices are 0 meanwhile. */
+  ready: boolean;
   refreshPrices: () => Promise<void>;
 };
 
-const DEFAULT_PRICES: PosterPrices = {
+const EMPTY_PRICES: PosterPrices = {
   A3: 0,
   A4: 0,
   A5: 0,
@@ -27,48 +26,55 @@ const DEFAULT_PRICES: PosterPrices = {
 const PosterPricesContext = createContext<PosterPricesContextType | null>(null);
 
 export function PosterPricesProvider({
+  initialPrices,
   children,
 }: {
+  /** Loaded by the server layout, so the first render already has prices. */
+  initialPrices: PosterPrices | null;
   children: ReactNode;
 }) {
-  const supabase = createClient();
+  const [prices, setPrices] = useState<PosterPrices | null>(initialPrices);
 
-  const [prices, setPrices] = useState<PosterPrices>(DEFAULT_PRICES);
+  const refreshPrices = useCallback(async () => {
+    const latest = await loadPosterPrices();
 
-  const [loading, setLoading] = useState(true);
-
-  const loadPrices = async () => {
-    const { data, error } = await supabase
-      .from("poster_prices")
-      .select("size, price");
-
-    if (!error && data) {
-      const mapped: PosterPrices = {
-        A3: 0,
-        A4: 0,
-        A5: 0,
-      };
-
-      data.forEach((row) => {
-        mapped[row.size as keyof PosterPrices] = Number(row.price);
-      });
-
-      setPrices(mapped);
-    }
-
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    loadPrices();
+    if (latest) setPrices(latest);
   }, []);
+
+  // Only if the server render failed to load them: try again, a few times.
+  useEffect(() => {
+    if (prices) return;
+
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    let cancelled = false;
+
+    const retry = async () => {
+      const latest = await loadPosterPrices();
+
+      if (cancelled) return;
+
+      if (latest) {
+        setPrices(latest);
+      } else if (++attempt < 4) {
+        timer = setTimeout(retry, 1000 * 2 ** attempt);
+      }
+    };
+
+    retry();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [prices]);
 
   return (
     <PosterPricesContext.Provider
       value={{
-        prices,
-        loading,
-        refreshPrices: loadPrices,
+        prices: prices ?? EMPTY_PRICES,
+        ready: !!prices,
+        refreshPrices,
       }}
     >
       {children}

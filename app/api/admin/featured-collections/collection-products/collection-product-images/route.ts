@@ -46,6 +46,7 @@ export async function POST(request: Request) {
       image_url,
       image_role,
       sort_order,
+      mockup_id,
     } = body;
 
     if (!product_id) {
@@ -76,16 +77,29 @@ export async function POST(request: Request) {
 
     const nextImageRole = image_role ?? (nextSortOrder === 1 ? "thumbnail" : "gallery");
 
-    const { data, error } = await supabaseAdmin
-      .from("collection_product_images")
-      .insert({
-        product_id,
-        image_url,
-        image_role: nextImageRole,
-        sort_order: nextSortOrder,
-      })
-      .select()
-      .single();
+    const row = {
+      product_id,
+      image_url,
+      image_role: nextImageRole,
+      sort_order: nextSortOrder,
+    };
+
+    const insertImage = (values: typeof row & { mockup_id?: string }) =>
+      supabaseAdmin
+        .from("collection_product_images")
+        .insert(values)
+        .select()
+        .single();
+
+    let { data, error } = await insertImage(
+      mockup_id ? { ...row, mockup_id } : row
+    );
+
+    // Database without the mockup_id column yet (05_mockups.sql not run):
+    // save the image without the link instead of failing.
+    if (error?.message.includes("mockup_id")) {
+      ({ data, error } = await insertImage(row));
+    }
 
     if (error) {
       throw new Error(error.message);

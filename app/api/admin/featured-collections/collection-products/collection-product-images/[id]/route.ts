@@ -12,6 +12,8 @@ const formSchema = z.object({
   image_role: z.enum(["thumbnail", "gallery", "zoom"]),
 
   sort_order: z.coerce.number(),
+
+  mockup_id: z.string().uuid().nullable().optional(),
 });
 
 export async function PUT(request: Request, { params }: Params) {
@@ -49,6 +51,9 @@ export async function PUT(request: Request, { params }: Params) {
       .update({
         image_role: validatedData.image_role,
         sort_order: validatedData.sort_order,
+        ...(validatedData.mockup_id !== undefined && {
+          mockup_id: validatedData.mockup_id,
+        }),
       })
       .eq("id", id);
 
