@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
+import { safeNextPath } from "@/lib/app-url";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -50,12 +51,20 @@ export function LoginForm({
 
       if (profileError) throw profileError;
 
-      // Redirect based on DB role
-      if (profile.role === "admin") {
-        router.push("/admin");
-      } else {
-        router.push("/dashboard");
-      }
+      // Back to the page that asked for login (?next=), if this role may
+      // open it; otherwise to the role's home.
+      const home = profile.role === "admin" ? "/admin" : "/dashboard";
+      const next = safeNextPath(
+        new URLSearchParams(window.location.search).get("next"),
+        home
+      );
+      const allowed =
+        profile.role === "admin"
+          ? !next.startsWith("/dashboard")
+          : !next.startsWith("/admin");
+
+      router.push(allowed ? next : home);
+      router.refresh();
 
       // if (error) throw error;
       // // Update this route to redirect to an authenticated route. The user already has an active session.

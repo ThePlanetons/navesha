@@ -33,10 +33,19 @@ export function UpdatePasswordForm({
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
-      // Update this route to redirect to an authenticated route. The user already has an active session.
-      router.push("/protected");
+      // The reset link signed the user in. Admins are sent on to /admin
+      // by the proxy.
+      router.push("/dashboard");
+      router.refresh();
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : "An error occurred");
+      const message =
+        error instanceof Error ? error.message : "An error occurred";
+
+      setError(
+        /session/i.test(message)
+          ? "This reset link has expired or was opened in a different browser. Please request a new one."
+          : message
+      );
     } finally {
       setIsLoading(false);
     }

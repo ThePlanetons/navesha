@@ -55,12 +55,15 @@ import {
 import MockupSelectorDialog from "./mockup-selector-dialog";
 
 import { Mockup } from "./type";
+import { UploadImagesDialog } from "./upload-images-dialog";
 
-type ProductImage = {
+export type ProductImage = {
   id: string;
   image_url: string;
   image_role: "thumbnail" | "gallery" | "zoom";
   sort_order: number;
+  /** The mockup this image was generated from, if any. */
+  mockup_id?: string | null;
 };
 
 type ImagesManagerProps = {
@@ -371,6 +374,7 @@ export default function ImagesManager({
     fetchImages();
   }, [fetchImages]);
 
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [selectorOpen, setSelectorOpen] = useState(false);
 
   const [mockups, setMockups] = useState<Mockup[]>([]);
@@ -411,11 +415,22 @@ export default function ImagesManager({
           </p>
         </div>
 
-        <Button
-          onClick={() => setSelectorOpen(true)}
-        >
-          Upload Images
-        </Button>
+        <div className="flex gap-3">
+          <Button onClick={() => setUploadOpen(true)}>
+            Upload Images
+          </Button>
+
+          <Button onClick={() => setSelectorOpen(true)}>
+            Create with Mockup
+          </Button>
+        </div>
+
+        <UploadImagesDialog
+          open={uploadOpen}
+          onOpenChange={setUploadOpen}
+          target={{ entityId, entityKey, uploadUrl, createUrl }}
+          onUploadComplete={fetchImages}
+        />
 
         <MockupSelectorDialog
           open={selectorOpen}
@@ -425,6 +440,10 @@ export default function ImagesManager({
           entityKey={entityKey}
           createUrl={createUrl}
           uploadUrl={uploadUrl}
+          updateBaseUrl={updateBaseUrl}
+          deleteBaseUrl={deleteBaseUrl}
+          existingImages={images}
+          onComplete={fetchImages}
         />
       </div>
 

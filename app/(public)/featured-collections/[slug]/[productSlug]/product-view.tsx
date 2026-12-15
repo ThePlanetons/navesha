@@ -18,7 +18,7 @@ import { sizeItems } from "../_components/product-card";
 
 export default function ProductView({ product }: { product: Product }) {
   const { addToCart } = useCart();
-  const { prices } = usePosterPrices();
+  const { prices, ready } = usePosterPrices();
 
   const [selectedSize, setSelectedSize] = useState<keyof PosterPrices>("A3");
 
@@ -72,15 +72,19 @@ export default function ProductView({ product }: { product: Product }) {
             {product.name}
           </h1>
 
-          <div className="flex items-center gap-2">
-            <span className="text-muted-foreground text-lg line-through">
-              ₹{comparePrice}
-            </span>
+          {ready ? (
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground text-lg line-through">
+                ₹{comparePrice}
+              </span>
 
-            <span className="text-2xl font-bold">
-              ₹{prices[selectedSize]}
-            </span>
-          </div>
+              <span className="text-2xl font-bold">
+                ₹{prices[selectedSize]}
+              </span>
+            </div>
+          ) : (
+            <div className="h-8 w-36 animate-pulse rounded bg-muted" />
+          )}
           {/* <p className="text-3xl font-semibold">
             ₹{product.price}
           </p> */}

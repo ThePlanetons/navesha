@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
+import { getAppUrl } from "@/lib/app-url";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -31,9 +32,11 @@ export function ForgotPasswordForm({
     setError(null);
 
     try {
-      // The url which will be included in the email. This URL needs to be configured in your redirect URLs in the Supabase dashboard at https://supabase.com/dashboard/project/_/auth/url-configuration
+      // The link goes through /auth/confirm, which signs the user in from the
+      // link and then opens the update-password page. This URL must be
+      // allowed in Supabase: Authentication → URL Configuration → Redirect URLs.
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth/update-password`,
+        redirectTo: `${getAppUrl()}/auth/confirm?next=/auth/update-password`,
       });
       if (error) throw error;
       setSuccess(true);

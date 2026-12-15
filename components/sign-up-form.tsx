@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
+import { getAppUrl } from "@/lib/app-url";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -44,7 +45,9 @@ export function SignUpForm({
         email,
         password,
         options: {
-          emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/protected`,
+          // Confirms the email via /auth/confirm, then opens the account
+          // (admins are sent on to /admin by the proxy).
+          emailRedirectTo: `${getAppUrl()}/auth/confirm?next=/dashboard`,
         },
       });
       if (error) throw error;

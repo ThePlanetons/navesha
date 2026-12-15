@@ -3,15 +3,14 @@ import { Geist } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 
+import { getAppUrl } from "@/lib/app-url";
+
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-const defaultUrl = process.env.VERCEL_URL
-  ? `https://${process.env.VERCEL_URL}`
-  : "http://localhost:3000";
-
 export const metadata: Metadata = {
-  metadataBase: new URL(defaultUrl),
+  // Used for absolute share-image / Open Graph URLs.
+  metadataBase: new URL(getAppUrl()),
   title: "Navesha",
   description: "Discover premium posters and timeless wall art that transform your space with creativity, inspiration, and style.",
 };

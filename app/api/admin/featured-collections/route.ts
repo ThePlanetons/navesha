@@ -4,30 +4,6 @@ import { NextResponse } from "next/server";
 
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
-export async function GET() {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from("collections")
-      .select("*, collection_categories(name)")
-      .order("sort_order", { ascending: true });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return NextResponse.json(data);
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : String(error),
-      },
-      {
-        status: 500,
-      }
-    );
-  }
-}
-
 export async function POST(request: Request) {
   const body = await request.json();
 

@@ -23,6 +23,11 @@ export type CollectionProduct = {
   slug: string;
   description: string | null;
   is_active: boolean;
+  collection_product_images?: {
+    image_url: string;
+    image_role: "thumbnail" | "gallery" | "zoom";
+    sort_order: number;
+  }[];
 };
 
 const formSchema = z.object({
