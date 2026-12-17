@@ -1,53 +1,27 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
 
+import { getProductBySlug } from "../../../actions";
+import { ProductNotFound, ProductSkeleton } from "./product-states";
 import ProductView from "./product-view";
 
-import { supabaseAdmin } from "@/lib/supabase/admin";
-
 type Props = {
-  params: Promise<{
-    slug: string;
-    productSlug: string;
-  }>;
+  params: Promise<{ slug: string; productSlug: string }>;
 };
 
 async function Content({ params }: Props) {
-  const { productSlug } = await params;
+  const { slug, productSlug } = await params;
 
-  const { data: product } = await supabaseAdmin
-    .from("collection_products")
-    .select(`
-      *,
-      collections (
-        id,
-        title,
-        slug
-      ),
-      collection_product_images (
-        id,
-        image_url,
-        image_role,
-        sort_order
-      )
-    `)
-    .eq("slug", productSlug)
-    .single();
+  // Loaded on the server; the skeleton below shows meanwhile.
+  const result = await getProductBySlug(slug, productSlug);
 
-  if (!product) {
-    notFound();
-  }
+  if (!result.ok) return <ProductNotFound collectionSlug={slug} />;
 
-  return (
-    <ProductView
-      product={product}
-    />
-  );
+  return <ProductView detail={result.data} />;
 }
 
 export default function ProductPage(props: Props) {
   return (
-    <Suspense>
+    <Suspense fallback={<ProductSkeleton />}>
       <Content {...props} />
     </Suspense>
   );

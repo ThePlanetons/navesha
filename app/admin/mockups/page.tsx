@@ -4,16 +4,17 @@ import { useEffect, useState } from "react";
 
 import Image from "next/image";
 
-import { toast } from "sonner";
-
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle, AlertDialogTrigger, } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, } from "@/components/ui/card";
 
 import { AlertTriangle, Pencil, Plus, Trash2 } from "lucide-react";
+import { ConfirmDelete } from "@/components/confirm-delete";
+import { runAction } from "@/lib/actions/run-action";
+
+import { deleteMockup, getMockups } from "./actions";
 import MockupForm from "./mockup-form";
 import { PosterArea } from "../featured-collections/type";
 
@@ -41,48 +42,21 @@ export default function Page() {
   }, []);
 
   const fetchMockups = async () => {
-    try {
-      setLoading(true);
+    const result = await runAction(() => getMockups());
 
-      const response = await fetch(
-        "/api/admin/mockups"
-      );
+    if (result.ok) setMockups(result.data);
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error);
-      }
-
-      setMockups(result);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
-    } finally {
-      setLoading(false);
-    }
+    setLoading(false);
   };
 
   const handleDelete = async (id: string) => {
-    try {
-      const response = await fetch(
-        `/api/admin/mockups/${id}`,
-        { method: "DELETE", }
-      );
+    const result = await runAction(() => deleteMockup(id));
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error);
-      }
-
-      setMockups((prev) =>
-        prev.filter((mockup) => mockup.id !== id)
-      );
-
-      toast.success(result.message);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
+    if (result.ok) {
+      setMockups((prev) => prev.filter((mockup) => mockup.id !== id));
     }
+
+    return result.ok;
   };
 
   if (loading) {
@@ -258,34 +232,15 @@ export default function Page() {
                   </Dialog>
 
                   {/* Delete */}
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button size="icon" variant="destructive" className="rounded-xl">
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </AlertDialogTrigger>
-
-                    <AlertDialogContent size="sm">
-                      <AlertDialogHeader>
-                        <AlertDialogMedia className="bg-destructive/10 text-destructive dark:bg-destructive/20 dark:text-destructive">
-                          <Trash2 />
-                        </AlertDialogMedia>
-
-                        <AlertDialogTitle>Delete Mockup?</AlertDialogTitle>
-
-                        <AlertDialogDescription>
-                          This action cannot be undone. This will permanently delete this mockup.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-
-                      <AlertDialogFooter>
-                        <AlertDialogCancel variant="outline">Cancel</AlertDialogCancel>
-                        <AlertDialogAction variant="destructive" onClick={() => handleDelete(mockup.id)}>
-                          Delete
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
+                  <ConfirmDelete
+                    title={`Delete "${mockup.name}"?`}
+                    description="Images already made from this mockup are kept."
+                    onConfirm={() => handleDelete(mockup.id)}
+                  >
+                    <Button size="icon" variant="destructive" className="rounded-xl">
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </ConfirmDelete>
                 </div>
               </div>
             </CardContent>

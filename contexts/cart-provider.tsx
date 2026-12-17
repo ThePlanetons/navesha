@@ -21,6 +21,9 @@ export type CheckoutCartItem = CartItem & {
 type CartContextType = {
   cart: CartItem[];
 
+  /** False until the saved cart has been read from this browser. */
+  hydrated: boolean;
+
   cartCount: number;
 
   addToCart: (
@@ -49,13 +52,18 @@ const CartContext =
 
 export function CartProvider({ children }: { children: React.ReactNode; }) {
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     const savedCart = localStorage.getItem("cart");
 
-    if (savedCart) {
-      setCart(JSON.parse(savedCart));
+    try {
+      if (savedCart) setCart(JSON.parse(savedCart));
+    } catch {
+      localStorage.removeItem("cart");
     }
+
+    setHydrated(true);
   }, []);
 
   const saveCart = (updatedCart: CartItem[]) => {
@@ -125,6 +133,7 @@ export function CartProvider({ children }: { children: React.ReactNode; }) {
     <CartContext.Provider
       value={{
         cart,
+        hydrated,
         cartCount,
         addToCart,
         decreaseQuantity,

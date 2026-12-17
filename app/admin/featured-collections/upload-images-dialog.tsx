@@ -5,7 +5,12 @@ import { ImagePlus, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 
-import { ImageTarget, uploadEntityImages } from "./upload-entity-images";
+import { runAction } from "@/lib/actions/run-action";
+
+import type { ImageEntity } from "./image-entity";
+import { IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "@/lib/upload-limits";
+
+import { uploadImages } from "./upload-entity-images";
 
 import {
   Dialog,
@@ -22,14 +27,16 @@ interface UploadImagesDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Where the images go: a collection or a product. */
-  target: ImageTarget;
+  entity: ImageEntity;
+  entityId: string;
   onUploadComplete?: () => void;
 }
 
 export function UploadImagesDialog({
   open,
   onOpenChange,
-  target,
+  entity,
+  entityId,
   onUploadComplete,
 }: UploadImagesDialogProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -38,7 +45,6 @@ export function UploadImagesDialog({
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
 
-  const isCollection = target.entityKey === "collection_id";
 
   // One preview URL per file, freed when the files change.
   const previews = useMemo(
@@ -56,11 +62,23 @@ export function UploadImagesDialog({
     );
 
     if (imageFiles.length === 0) {
-      toast.error("Please select image files only");
+      toast.error("Please choose image files (PNG, JPG or WebP).");
       return;
     }
 
-    setFiles((prev) => [...prev, ...imageFiles]);
+    const tooLarge = imageFiles.filter((file) => file.size > MAX_UPLOAD_BYTES);
+
+    if (tooLarge.length > 0) {
+      toast.error(
+        tooLarge.length === 1
+          ? `"${tooLarge[0].name}" is larger than ${MAX_UPLOAD_MB} MB, so it was left out.`
+          : `${tooLarge.length} images are larger than ${MAX_UPLOAD_MB} MB, so they were left out.`
+      );
+    }
+
+    const accepted = imageFiles.filter((file) => file.size <= MAX_UPLOAD_BYTES);
+
+    if (accepted.length > 0) setFiles((prev) => [...prev, ...accepted]);
   };
 
   const removeFile = (index: number) => {
@@ -68,28 +86,21 @@ export function UploadImagesDialog({
   };
 
   const handleUpload = async () => {
-    if (files.length === 0) {
-      toast.error("Please select at least one image");
-      return;
-    }
+    if (files.length === 0) return;
 
     setUploading(true);
 
-    try {
-      await uploadEntityImages(files, target);
+    const result = await runAction(() =>
+      uploadImages(entity, entityId, files.map((file) => ({ file })))
+    );
 
-      toast.success("Images uploaded successfully");
+    setUploading(false);
 
-      onUploadComplete?.();
-      setFiles([]);
-      onOpenChange(false);
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Something went wrong"
-      );
-    } finally {
-      setUploading(false);
-    }
+    if (!result.ok) return;
+
+    onUploadComplete?.();
+    setFiles([]);
+    onOpenChange(false);
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
@@ -121,7 +132,7 @@ export function UploadImagesDialog({
           </DialogTitle>
 
           <DialogDescription>
-            Upload one or more images for this {isCollection ? "collection" : "product"}.
+            Upload one or more images for this {entity}.
           </DialogDescription>
         </DialogHeader>
 
@@ -155,13 +166,13 @@ export function UploadImagesDialog({
               </p>
 
               <p className="mt-3 text-xs text-muted-foreground">
-                PNG, JPG, JPEG or WebP
+                {IMAGE_UPLOAD_HINT} each
               </p>
 
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept={IMAGE_ACCEPT}
                 multiple
                 hidden
                 onChange={(e) => {
@@ -203,7 +214,7 @@ export function UploadImagesDialog({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept={IMAGE_ACCEPT}
                   multiple
                   hidden
                   onChange={(e) => {
@@ -239,7 +250,6 @@ export function UploadImagesDialog({
                           src={previews[index]}
                           alt={file.name}
                           fill
-                          unoptimized
                           className="object-cover"
                         />
                       </div>

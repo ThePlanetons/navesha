@@ -14,20 +14,7 @@ import { z } from "zod";
 
 import { ImageIcon, Loader2, Trash2 } from "lucide-react";
 
-import { toast } from "sonner";
-
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { ConfirmDelete } from "@/components/confirm-delete";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,29 +39,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import MockupSelectorDialog from "./mockup-selector-dialog";
+import { runAction } from "@/lib/actions/run-action";
 
+import {
+  deleteEntityImage,
+  EntityImage,
+  getEntityImages,
+  updateEntityImage,
+} from "./image-actions";
+import type { ImageEntity, ImageRole } from "./image-entity";
+import MockupSelectorDialog from "./mockup-selector-dialog";
 import { Mockup } from "./type";
 import { UploadImagesDialog } from "./upload-images-dialog";
 
-export type ProductImage = {
-  id: string;
-  image_url: string;
-  image_role: "thumbnail" | "gallery" | "zoom";
-  sort_order: number;
-  /** The mockup this image was generated from, if any. */
-  mockup_id?: string | null;
-};
-
 type ImagesManagerProps = {
+  entity: ImageEntity;
   entityId: string;
-  entityKey: "collection_id" | "product_id";
   title: string;
-  fetchUrl: string;
-  createUrl: string;
-  uploadUrl: string;
-  deleteBaseUrl: string;
-  updateBaseUrl: string;
 };
 
 const formSchema = z.object({
@@ -84,25 +65,25 @@ const formSchema = z.object({
     "zoom",
   ]),
 
-  sort_order: z.coerce.number(),
+  sort_order: z.coerce
+    .number()
+    .int("Sort order must be a whole number")
+    .min(1, "Sort order must be 1 or more"),
 });
 
 type FormValues = z.input<typeof formSchema>;
 
 type ImageUpdateFormProps = {
-  image: ProductImage;
+  entity: ImageEntity;
 
-  updateBaseUrl: string;
-
-  deleteBaseUrl: string;
+  image: EntityImage;
 
   onSuccess?: () => void;
 };
 
 function ImageUpdateForm({
+  entity,
   image,
-  updateBaseUrl,
-  deleteBaseUrl,
   onSuccess,
 }: ImageUpdateFormProps) {
   const {
@@ -124,53 +105,20 @@ function ImageUpdateForm({
   });
 
   const onSubmit = async (values: FormValues) => {
-    try {
-      const response = await fetch(`${updateBaseUrl}/${image.id}`,
-        {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(values),
-        }
-      );
+    const result = await runAction(() =>
+      updateEntityImage(entity, image.id, values)
+    );
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error);
-      }
-
-      toast.success(result.message);
-
-      onSuccess?.();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
-    }
+    if (result.ok) onSuccess?.();
   };
 
-  const handleDelete =
-    async () => {
-      try {
-        const response = await fetch(`${deleteBaseUrl}/${image.id}`,
-          {
-            method: "DELETE",
-          }
-        );
+  const handleDelete = async () => {
+    const result = await runAction(() => deleteEntityImage(entity, image.id));
 
-        const result = await response.json();
+    if (result.ok) onSuccess?.();
 
-        if (!response.ok) {
-          throw new Error(result.error);
-        }
-
-        toast.success(result.message);
-
-        onSuccess?.();
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Something went wrong");
-      }
-    };
+    return result.ok;
+  };
 
   return (
     <form
@@ -197,10 +145,7 @@ function ImageUpdateForm({
                 ) =>
                   setValue(
                     "image_role",
-                    value as
-                    | "thumbnail"
-                    | "gallery"
-                    | "zoom"
+                    value as ImageRole
                   )
                 }
               >
@@ -271,48 +216,17 @@ function ImageUpdateForm({
 
         <div className="flex items-center justify-between">
           {/* Delete */}
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                size="icon"
-                variant="destructive"
-                className="rounded-xl"
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </AlertDialogTrigger>
-
-            <AlertDialogContent size="sm">
-              <AlertDialogHeader>
-                <AlertDialogMedia className="bg-destructive/10 text-destructive dark:bg-destructive/20 dark:text-destructive">
-                  <Trash2 />
-                </AlertDialogMedia>
-
-                <AlertDialogTitle>
-                  Delete Image?
-                </AlertDialogTitle>
-
-                <AlertDialogDescription>
-                  This action cannot be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-
-              <AlertDialogFooter>
-                <AlertDialogCancel variant="outline">
-                  Cancel
-                </AlertDialogCancel>
-
-                <AlertDialogAction
-                  variant="destructive"
-                  onClick={
-                    handleDelete
-                  }
-                >
-                  Delete
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          <ConfirmDelete title="Delete this image?" onConfirm={handleDelete}>
+            <Button
+              type="button"
+              size="icon"
+              variant="destructive"
+              className="rounded-xl"
+              title="Delete image"
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </ConfirmDelete>
 
           {/* Update */}
           <Button
@@ -341,65 +255,40 @@ function ImageUpdateForm({
 }
 
 export default function ImagesManager({
+  entity,
   entityId,
-  entityKey,
   title,
-  fetchUrl,
-  createUrl,
-  uploadUrl,
-  deleteBaseUrl,
-  updateBaseUrl,
 }: ImagesManagerProps) {
-  const [images, setImages] = useState<ProductImage[]>([]);
+  const [images, setImages] = useState<EntityImage[]>([]);
+  const [mockups, setMockups] = useState<Mockup[]>([]);
 
   const [loading, setLoading] = useState(true);
-
-  const fetchImages = useCallback(async () => {
-    try {
-      setLoading(true);
-
-      const response = await fetch(fetchUrl);
-
-      const data = await response.json();
-
-      setImages(data || []);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchUrl]);
-
-  useEffect(() => {
-    fetchImages();
-  }, [fetchImages]);
 
   const [uploadOpen, setUploadOpen] = useState(false);
   const [selectorOpen, setSelectorOpen] = useState(false);
 
-  const [mockups, setMockups] = useState<Mockup[]>([]);
+  // First load brings the mockups along, in the same call.
+  const fetchImages = useCallback(
+    async (withMockups = false) => {
+      const result = await runAction(() =>
+        getEntityImages(entity, entityId, withMockups)
+      );
+
+      if (result.ok) {
+        setImages(result.data.images);
+        if (result.data.mockups) setMockups(result.data.mockups);
+      }
+
+      setLoading(false);
+    },
+    [entity, entityId]
+  );
 
   useEffect(() => {
-    const fetchMockups = async () => {
-      try {
-        const response = await fetch("/api/admin/mockups");
+    fetchImages(true);
+  }, [fetchImages]);
 
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.error || "Failed to fetch mockups");
-        }
-
-        setMockups(data);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchMockups();
-  }, []);
+  const refresh = () => fetchImages();
 
   return (
     <div className="space-y-6">
@@ -428,22 +317,19 @@ export default function ImagesManager({
         <UploadImagesDialog
           open={uploadOpen}
           onOpenChange={setUploadOpen}
-          target={{ entityId, entityKey, uploadUrl, createUrl }}
-          onUploadComplete={fetchImages}
+          entity={entity}
+          entityId={entityId}
+          onUploadComplete={refresh}
         />
 
         <MockupSelectorDialog
           open={selectorOpen}
           onOpenChange={setSelectorOpen}
           mockups={mockups}
+          entity={entity}
           entityId={entityId}
-          entityKey={entityKey}
-          createUrl={createUrl}
-          uploadUrl={uploadUrl}
-          updateBaseUrl={updateBaseUrl}
-          deleteBaseUrl={deleteBaseUrl}
           existingImages={images}
-          onComplete={fetchImages}
+          onComplete={refresh}
         />
       </div>
 
@@ -497,12 +383,9 @@ export default function ImagesManager({
 
             <CardContent className="p-4">
               <ImageUpdateForm
+                entity={entity}
                 image={image}
-                updateBaseUrl={updateBaseUrl}
-                deleteBaseUrl={deleteBaseUrl}
-                onSuccess={() => {
-                  fetchImages();
-                }}
+                onSuccess={refresh}
               />
             </CardContent>
           </Card>

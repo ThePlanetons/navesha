@@ -8,14 +8,13 @@ import { useRouter } from "next/navigation";
 
 import { FolderKanban, ImageIcon, Pencil, Plus } from "lucide-react";
 
-import { toast } from "sonner";
-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { runAction } from "@/lib/actions/run-action";
 
 import CollectionForm from "./collection-form";
 import ImagesManager from "./images-manager";
@@ -162,14 +161,9 @@ function CollectionCard({
 
                 <div className="flex-1 overflow-y-auto p-4">
                   <ImagesManager
+                    entity="collection"
                     entityId={collection.id}
-                    entityKey="collection_id"
                     title={collection.title}
-                    fetchUrl={`/api/admin/featured-collections/collection-images?collection_id=${collection.id}`}
-                    createUrl="/api/admin/featured-collections/collection-images"
-                    uploadUrl="/api/admin/featured-collections/collection-images/upload"
-                    deleteBaseUrl="/api/admin/featured-collections/collection-images"
-                    updateBaseUrl="/api/admin/featured-collections/collection-images"
                   />
                 </div>
               </DialogContent>
@@ -196,13 +190,11 @@ export default function Page() {
 
   // Later refreshes keep the cards on screen instead of the skeleton.
   const fetchCollections = useCallback(async () => {
-    const result = await getCollectionGroups();
+    const result = await runAction(() => getCollectionGroups());
 
     if (result.ok) {
-      setGroups(result.groups);
-      setTotal(result.total);
-    } else {
-      toast.error(result.error);
+      setGroups(result.data.groups);
+      setTotal(result.data.total);
     }
 
     setLoading(false);

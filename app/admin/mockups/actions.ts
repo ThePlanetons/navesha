@@ -1,52 +1,27 @@
 "use server";
 
+import { z } from "zod";
+
+import { action, must, userError } from "@/lib/actions/result";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/require-admin";
+import { nextSortOrder } from "@/lib/supabase/sort-order";
+import { filesFrom, imagesExist, removeImages, uploadImage } from "@/lib/supabase/storage";
 
 import type { PosterArea } from "../featured-collections/type";
 import { nameFromFile } from "./mockup-name";
 import type { Mockup } from "./page";
 
-type Result = { ok: true; mockup: Mockup } | { ok: false; error: string };
+const FOLDER = "mockups";
 
-const BUCKET = "uploads";
-const PUBLIC_PREFIX = `/storage/v1/object/public/${BUCKET}/`;
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const idSchema = z.string().uuid("This mockup no longer exists. Refresh the page.");
 
-async function uploadImage(file: File) {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("Only image files are allowed");
-  }
-
-  if (file.size > MAX_FILE_SIZE) {
-    throw new Error("Image must be 10 MB or smaller");
-  }
-
-  const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-  const path = `mockups/${Date.now()}-${crypto.randomUUID()}.${extension}`;
-
-  const { error } = await supabaseAdmin.storage
-    .from(BUCKET)
-    .upload(path, file, { cacheControl: "3600", upsert: false });
-
-  if (error) throw new Error(error.message);
-
-  const { data } = supabaseAdmin.storage.from(BUCKET).getPublicUrl(path);
-
-  return { path, url: data.publicUrl };
-}
-
-async function removeImage(url: string) {
-  const path = url.split(PUBLIC_PREFIX)[1];
-
-  if (path) await supabaseAdmin.storage.from(BUCKET).remove([path]);
-}
-
-const getFile = (formData: FormData) => {
-  const file = formData.get("file");
-
-  return file instanceof File && file.size > 0 ? file : null;
-};
+const posterAreaSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  width: z.number().min(0).max(1),
+  height: z.number().min(0).max(1),
+});
 
 /** undefined = not sent (leave as is), null = clear. */
 function getPosterArea(formData: FormData): PosterArea | null | undefined {
@@ -55,130 +30,153 @@ function getPosterArea(formData: FormData): PosterArea | null | undefined {
   if (typeof raw !== "string") return undefined;
   if (raw === "") return null;
 
-  const area = JSON.parse(raw) as PosterArea;
-  const values = [area.x, area.y, area.width, area.height];
+  const parsed = posterAreaSchema.safeParse(JSON.parse(raw));
 
-  if (values.some((v) => typeof v !== "number" || v < 0 || v > 1)) {
-    throw new Error("Invalid poster area");
-  }
+  if (!parsed.success) userError("The poster area is invalid. Please draw it again.");
 
-  return area;
+  return parsed.data;
 }
 
-const fail = (error: unknown): Result => ({
-  ok: false,
-  error: error instanceof Error ? error.message : "Something went wrong",
-});
+/** All mockups in display order, with whether each image file still exists. */
+export async function getMockups() {
+  return action("getMockups", async () => {
+    await requireAdmin();
+
+    const mockups = must(
+      await supabaseAdmin.from("mockups").select("*").order("sort_order", { ascending: true })
+    ) as Mockup[];
+
+    const exists = await imagesExist(mockups.map((m) => m.image_url));
+
+    return mockups.map((m) => ({ ...m, image_exists: exists[m.image_url] }));
+  });
+}
 
 /**
  * Uploads the image and creates the mockup in one call. Sort order goes
- * to the end of the list, the mockup starts active, and the name comes
+ * to the end of the list, it starts active unless switched off, and the name comes
  * from the file name when left empty.
  */
-export async function createMockup(formData: FormData): Promise<Result> {
-  let uploadedUrl: string | null = null;
+export async function createMockup(formData: FormData) {
+  return action(
+    "createMockup",
+    async () => {
+      await requireAdmin();
 
-  try {
-    await requireAdmin();
+      const [file] = filesFrom(formData);
 
-    const file = getFile(formData);
+      if (!file) userError("Please choose a mockup image.");
 
-    if (!file) throw new Error("Please choose a mockup image");
+      const posterArea = getPosterArea(formData);
 
-    const posterArea = getPosterArea(formData);
+      const sortOrder = await nextSortOrder("mockups");
 
-    const { data: last } = await supabaseAdmin
-      .from("mockups")
-      .select("sort_order")
-      .order("sort_order", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      const name =
+        String(formData.get("name") ?? "").trim() ||
+        nameFromFile(file.name) ||
+        `Mockup ${sortOrder}`;
 
-    const sortOrder = (last?.sort_order ?? 0) + 1;
+      const url = await uploadImage(file, FOLDER);
 
-    const name =
-      String(formData.get("name") ?? "").trim() ||
-      nameFromFile(file.name) ||
-      `Mockup ${sortOrder}`;
+      try {
+        const mockup = must(
+          await supabaseAdmin
+            .from("mockups")
+            .insert({
+              name,
+              image_url: url,
+              sort_order: sortOrder,
+              is_active: formData.get("is_active") !== "false",
+              ...(posterArea !== undefined && { poster_area: posterArea }),
+            })
+            .select()
+            .single()
+        ) as Mockup;
 
-    const { url } = await uploadImage(file);
-
-    uploadedUrl = url;
-
-    const { data, error } = await supabaseAdmin
-      .from("mockups")
-      .insert({
-        name,
-        image_url: url,
-        sort_order: sortOrder,
-        is_active: true,
-        ...(posterArea !== undefined && { poster_area: posterArea }),
-      })
-      .select()
-      .single();
-
-    if (error) throw new Error(error.message);
-
-    return { ok: true, mockup: { ...data, image_exists: true } };
-  } catch (error) {
-    // Don't leave an orphaned file behind if the row was not created.
-    if (uploadedUrl) await removeImage(uploadedUrl).catch(() => {});
-
-    return fail(error);
-  }
+        return { ...mockup, image_exists: true };
+      } catch (error) {
+        // Don't leave the file behind if the row was not created.
+        await removeImages([url]);
+        throw error;
+      }
+    },
+    "Mockup created"
+  );
 }
 
 /** Updates a mockup; a new image replaces (and deletes) the old one. */
-export async function updateMockup(
-  id: string,
-  formData: FormData
-): Promise<Result> {
-  let uploadedUrl: string | null = null;
+export async function updateMockup(id: string, formData: FormData) {
+  return action(
+    "updateMockup",
+    async () => {
+      await requireAdmin();
 
-  try {
-    await requireAdmin();
+      const current = must(
+        await supabaseAdmin
+          .from("mockups")
+          .select("image_url")
+          .eq("id", idSchema.parse(id))
+          .single()
+      ) as { image_url: string };
 
-    const { data: current, error: currentError } = await supabaseAdmin
-      .from("mockups")
-      .select("image_url")
-      .eq("id", id)
-      .single();
+      const [file] = filesFrom(formData);
+      const posterArea = getPosterArea(formData);
 
-    if (currentError || !current) throw new Error("Mockup not found");
+      const name = String(formData.get("name") ?? "").trim();
+      const sortOrder = Number(formData.get("sort_order"));
 
-    const file = getFile(formData);
-    const posterArea = getPosterArea(formData);
+      if (!Number.isInteger(sortOrder) || sortOrder < 1) {
+        userError("Sort order must be a whole number, 1 or more.");
+      }
 
-    const name = String(formData.get("name") ?? "").trim();
-    const sortOrder = Number(formData.get("sort_order"));
+      const newUrl = file ? await uploadImage(file, FOLDER) : null;
 
-    if (!Number.isInteger(sortOrder) || sortOrder < 1) {
-      throw new Error("Sort order must be 1 or more");
-    }
+      try {
+        const mockup = must(
+          await supabaseAdmin
+            .from("mockups")
+            .update({
+              name: name || (file && nameFromFile(file.name)) || "Mockup",
+              sort_order: sortOrder,
+              is_active: formData.get("is_active") === "true",
+              ...(newUrl && { image_url: newUrl }),
+              ...(posterArea !== undefined && { poster_area: posterArea }),
+            })
+            .eq("id", id)
+            .select()
+            .single()
+        ) as Mockup;
 
-    if (file) uploadedUrl = (await uploadImage(file)).url;
+        if (newUrl) await removeImages([current.image_url]);
 
-    const { data, error } = await supabaseAdmin
-      .from("mockups")
-      .update({
-        name: name || (file && nameFromFile(file.name)) || "Mockup",
-        sort_order: sortOrder,
-        is_active: formData.get("is_active") === "true",
-        ...(uploadedUrl && { image_url: uploadedUrl }),
-        ...(posterArea !== undefined && { poster_area: posterArea }),
-      })
-      .eq("id", id)
-      .select()
-      .single();
+        return { ...mockup, image_exists: true };
+      } catch (error) {
+        if (newUrl) await removeImages([newUrl]);
+        throw error;
+      }
+    },
+    "Mockup updated"
+  );
+}
 
-    if (error) throw new Error(error.message);
+/** Deletes a mockup and its image. Images made from it keep working. */
+export async function deleteMockup(id: string) {
+  return action(
+    "deleteMockup",
+    async () => {
+      await requireAdmin();
 
-    if (uploadedUrl) await removeImage(current.image_url).catch(() => {});
+      const mockup = must(
+        await supabaseAdmin
+          .from("mockups")
+          .delete()
+          .eq("id", idSchema.parse(id))
+          .select("image_url")
+          .single()
+      ) as { image_url: string };
 
-    return { ok: true, mockup: { ...data, image_exists: true } };
-  } catch (error) {
-    if (uploadedUrl) await removeImage(uploadedUrl).catch(() => {});
-
-    return fail(error);
-  }
+      await removeImages([mockup.image_url]);
+    },
+    "Mockup deleted"
+  );
 }

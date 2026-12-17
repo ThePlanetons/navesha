@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import Image from "next/image";
 
@@ -19,11 +19,17 @@ import { Switch } from "@/components/ui/switch";
 
 import { toast } from "sonner";
 
+import { IMAGE_ACCEPT, MAX_UPLOAD_MB, imageFileError } from "@/lib/upload-limits";
+import { runAction } from "@/lib/actions/run-action";
+
+import { createHeroSlide, updateHeroSlide } from "./actions";
 import { HeroSlide } from "./page";
 
 const formSchema = z.object({
-  image_url: z.string().min(1, "Image is required"),
-  sort_order: z.coerce.number().min(1),
+  sort_order: z.coerce
+    .number({ message: "Sort order must be a number" })
+    .int("Sort order must be a whole number")
+    .min(1, "Sort order must be 1 or more"),
   is_active: z.boolean(),
 });
 
@@ -36,14 +42,26 @@ type HeroSlideFormProps = {
     sort_order: number;
     is_active: boolean;
   };
-  defaultSortOrder?: number;
   onSuccess?: (slide: HeroSlide) => void;
 };
 
-export default function HeroSlideForm({ initialData, defaultSortOrder = 1, onSuccess }: HeroSlideFormProps) {
+export default function HeroSlideForm({ initialData, onSuccess }: HeroSlideFormProps) {
   const isEdit = !!initialData;
 
-  const [uploading, setUploading] = useState(false);
+  // The chosen image stays in the browser until the form is saved, so
+  // nothing is uploaded for a form that is then cancelled.
+  const [file, setFile] = useState<File | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+
+  const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview);
+    };
+  }, [preview]);
+
+  const imageUrl = preview ?? initialData?.image_url ?? "";
 
   const {
     register,
@@ -54,85 +72,47 @@ export default function HeroSlideForm({ initialData, defaultSortOrder = 1, onSuc
   } = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: {
-      image_url: initialData?.image_url || "",
-      sort_order: initialData?.sort_order ?? defaultSortOrder,
+      sort_order: initialData?.sort_order ?? 1,
       is_active: initialData?.is_active ?? true,
     },
   });
 
-  const imageUrl = watch("image_url");
-
   const isActive = watch("is_active");
 
-  const uploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    try {
-      const file = e.target.files?.[0];
+  const chooseImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const chosen = e.target.files?.[0];
 
-      if (!file) return;
+    if (!chosen) return;
 
-      setUploading(true);
+    const problem = imageFileError(chosen, false);
 
-      const formData = new FormData();
-
-      formData.append("file", file);
-
-      const response = await fetch(
-        "/api/admin/hero-slides/upload",
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error);
-      }
-
-      setValue(
-        "image_url",
-        data.publicUrl,
-        {
-          shouldValidate: true,
-        }
-      );
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
-    } finally {
-      setUploading(false);
+    if (problem) {
+      toast.error(problem);
+      e.target.value = "";
+      return;
     }
+
+    setFile(chosen);
+    setImageError(null);
   };
 
   const onSubmit = async (values: FormValues) => {
-    try {
-      const response = await fetch(
-        isEdit
-          ? `/api/admin/hero-slides/${initialData?.id}`
-          : "/api/admin/hero-slides",
-        {
-          method: isEdit ? "PUT" : "POST",
-
-          headers: {
-            "Content-Type": "application/json",
-          },
-
-          body: JSON.stringify(values),
-        }
-      );
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error);
-      }
-
-      onSuccess?.(result);
-
-      toast.success(isEdit ? 'Slide updated successfully' : 'Slide created successfully');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
+    if (!isEdit && !file) {
+      setImageError("Please choose an image for the slide.");
+      return;
     }
+
+    const formData = new FormData();
+
+    if (file) formData.append("file", file);
+    if (isEdit) formData.append("sort_order", String(values.sort_order));
+    formData.append("is_active", String(values.is_active));
+
+    const result = await runAction(() =>
+      isEdit ? updateHeroSlide(initialData.id, formData) : createHeroSlide(formData)
+    );
+
+    if (result.ok) onSuccess?.(result.data);
   };
 
   return (
@@ -148,28 +128,17 @@ export default function HeroSlideForm({ initialData, defaultSortOrder = 1, onSuc
             <FieldContent>
               <Input
                 type="file"
-                accept="image/*"
-                onChange={
-                  uploadImage
-                }
+                accept={IMAGE_ACCEPT}
+                onChange={chooseImage}
               />
 
               <FieldDescription className="!mt-0.5">
-                Upload hero slide image
+                {isEdit
+                  ? `Choose a new image to replace the current one (up to ${MAX_UPLOAD_MB} MB)`
+                  : `Hero slide image, up to ${MAX_UPLOAD_MB} MB`}
               </FieldDescription>
 
-              {errors.image_url && (
-                <FieldError>
-                  {errors.image_url.message}
-                </FieldError>
-              )}
-
-              {uploading && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Uploading...
-                </div>
-              )}
+              {imageError && <FieldError>{imageError}</FieldError>}
             </FieldContent>
           </Field>
 
@@ -185,32 +154,36 @@ export default function HeroSlideForm({ initialData, defaultSortOrder = 1, onSuc
             </div>
           )}
 
-          {/* Sort */}
-          <Field>
-            <FieldLabel>
-              Sort Order
-            </FieldLabel>
+          {isEdit && (
+            <>
+              {/* Sort */}
+              <Field>
+                <FieldLabel>
+                  Sort Order
+                </FieldLabel>
 
-            <FieldContent>
-              <Input
-                type="number"
-                placeholder="1"
-                {...register(
-                  "sort_order"
-                )}
-              />
+                <FieldContent>
+                  <Input
+                    type="number"
+                    placeholder="1"
+                    {...register(
+                      "sort_order"
+                    )}
+                  />
 
-              <FieldDescription className="!mt-0.5">
-                Lower number appears first
-              </FieldDescription>
+                  <FieldDescription className="!mt-0.5">
+                    Lower number appears first
+                  </FieldDescription>
 
-              {errors.sort_order && (
-                <FieldError>
-                  {errors.sort_order.message}
-                </FieldError>
-              )}
-            </FieldContent>
-          </Field>
+                  {errors.sort_order && (
+                    <FieldError>
+                      {errors.sort_order.message}
+                    </FieldError>
+                  )}
+                </FieldContent>
+              </Field>
+            </>
+          )}
 
           {/* Active */}
           <FieldLabel htmlFor="is_active">
@@ -246,7 +219,7 @@ export default function HeroSlideForm({ initialData, defaultSortOrder = 1, onSuc
         </FieldGroup>
 
         <div className="flex justify-end">
-          <Button type="submit" disabled={isSubmitting || uploading} className="rounded-xl">
+          <Button type="submit" disabled={isSubmitting} className="rounded-xl">
             {isSubmitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />

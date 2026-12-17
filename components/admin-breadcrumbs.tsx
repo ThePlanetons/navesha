@@ -57,6 +57,7 @@ export default function AdminBreadcrumbs() {
               1;
 
             const label =
+              (/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(segment) ? "Details" : undefined) ||
               routeNameMap[
               segment
               ] ||

@@ -2,23 +2,27 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 
+import { useState } from "react";
+
 import { useForm } from "react-hook-form";
 
-import { z } from "zod";
-
 import { Loader2 } from "lucide-react";
-
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSet, FieldTitle, } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { runAction } from "@/lib/actions/run-action";
+
+import { productSchema, ProductInput, toSlug } from "../../schemas";
+import { saveProduct } from "../actions";
 
 export type CollectionProduct = {
   id: string;
   collection_id: string;
+  sku?: string | null;
   name: string;
   slug: string;
   description: string | null;
@@ -30,36 +34,31 @@ export type CollectionProduct = {
   }[];
 };
 
-const formSchema = z.object({
-  name: z
-    .string()
-    .min(2, "Name is required")
-    .max(200),
+type FormValues = ProductInput;
 
-  slug: z
-    .string()
-    .min(2, "Slug is required")
-    .regex(
-      /^[a-z0-9-]+$/,
-      "Only lowercase letters, numbers and hyphens allowed"
-    ),
-
-  description: z.string().optional(),
-  is_active: z.boolean(),
-});
-
-type FormValues = z.input<typeof formSchema>;
+/** A collection a product can be tagged with. */
+export type CollectionOption = { id: string; title: string };
 
 type CollectionProductFormProps = {
-  collectionId: string;
+  /** The collection the product goes in (preselected when picking). */
+  collectionId?: string;
+
+  /**
+   * When given, the form shows a Collection picker so the product can be
+   * added to (or moved to) any of these collections.
+   */
+  collections?: CollectionOption[];
 
   initialData?: CollectionProduct;
 
   onSuccess?: () => void;
 };
 
-export default function CollectionProductForm({ collectionId, initialData, onSuccess, }: CollectionProductFormProps) {
+export default function CollectionProductForm({ collectionId, collections, initialData, onSuccess, }: CollectionProductFormProps) {
   const isEdit = !!initialData;
+
+  const [tag, setTag] = useState(initialData?.collection_id ?? collectionId ?? "");
+  const [tagError, setTagError] = useState<string | null>(null);
 
   const {
     register,
@@ -73,7 +72,7 @@ export default function CollectionProductForm({ collectionId, initialData, onSuc
     },
   } = useForm<FormValues>({
     resolver:
-      zodResolver(formSchema),
+      zodResolver(productSchema),
 
     defaultValues: {
       name: initialData?.name || "",
@@ -85,62 +84,66 @@ export default function CollectionProductForm({ collectionId, initialData, onSuc
 
   const isActive = watch("is_active");
 
-  const generateSlug = (value: string) => {
-    return value
-      .toLowerCase()
-      .trim()
-      .replace(
-        /[^a-z0-9\s-]/g,
-        ""
-      )
-      .replace(
-        /\s+/g,
-        "-"
-      );
-  };
-
   const onSubmit = async (values: FormValues) => {
-    try {
-      const response = await fetch(
-        isEdit
-          ? `/api/admin/featured-collections/collection-products/${initialData.id}`
-          : "/api/admin/featured-collections/collection-products",
-        {
-          method: isEdit ? "PUT" : "POST",
-
-          headers: {
-            "Content-Type": "application/json",
-          },
-
-          body: JSON.stringify({
-            ...values,
-            collection_id: collectionId,
-          }),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error);
-      }
-
-      toast.success(data.message);
-
-      if (!isEdit) {
-        reset();
-      }
-
-      onSuccess?.();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
+    if (!tag) {
+      setTagError("Please choose a collection for this product.");
+      return;
     }
+
+    const result = await runAction(() =>
+      saveProduct(tag, initialData?.id ?? null, values)
+    );
+
+    if (!result.ok) return;
+
+    if (!isEdit) reset();
+
+    onSuccess?.();
   };
 
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
       <FieldSet className="space-y-5 gap-0">
         <FieldGroup>
+          {/* Collection (the product's tag) */}
+          {collections && (
+            <Field>
+              <FieldLabel>
+                Collection
+              </FieldLabel>
+
+              <FieldContent>
+                <Select
+                  value={tag}
+                  onValueChange={(value) => {
+                    setTag(value);
+                    setTagError(null);
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Select collection" />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    {collections.map((collection) => (
+                      <SelectItem key={collection.id} value={collection.id}>
+                        {collection.title}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <FieldDescription className="!mt-0.5">
+                  {isEdit
+                    ? "Moving it keeps its SKU, so past orders still match"
+                    : "The product is listed in this collection"}
+                </FieldDescription>
+
+                {tagError && <FieldError>{tagError}</FieldError>}
+              </FieldContent>
+            </Field>
+          )}
+
           {/* Name */}
           <Field>
             <FieldLabel>
@@ -156,7 +159,7 @@ export default function CollectionProductForm({ collectionId, initialData, onSuc
 
                   setValue("name", value);
 
-                  setValue("slug", generateSlug(value));
+                  setValue("slug", toSlug(value));
                 }}
               />
 

@@ -13,13 +13,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import AddCollectionCategoryForm from "./collection-category-form";
+import { ConfirmDelete } from "@/components/confirm-delete";
+import { runAction } from "@/lib/actions/run-action";
 
-type CollectionCategory = {
-  id: string;
-  name: string;
-  slug: string;
-};
+import { CollectionCategory, deleteCategory, getCategories } from "../actions";
+import AddCollectionCategoryForm from "./collection-category-form";
 
 export default function CollectionCategoriesPage() {
   const [categories, setCategories] = useState<CollectionCategory[]>([]);
@@ -31,21 +29,21 @@ export default function CollectionCategoriesPage() {
   }, []);
 
   const fetchCategories = async () => {
-    try {
-      setLoading(true);
+    const result = await runAction(() => getCategories());
 
-      const response = await fetch(
-        "/api/admin/featured-collections/collection-categories"
-      );
+    if (result.ok) setCategories(result.data);
 
-      const data = await response.json();
+    setLoading(false);
+  };
 
-      setCategories(data || []);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
+  const handleDelete = async (id: string) => {
+    const result = await runAction(() => deleteCategory(id));
+
+    if (result.ok) {
+      setCategories((prev) => prev.filter((category) => category.id !== id));
     }
+
+    return result.ok;
   };
 
   return (
@@ -238,12 +236,19 @@ export default function CollectionCategoriesPage() {
                     </Dialog>
 
                     {/* Delete */}
-                    <Button
-                      variant="destructive"
-                      className="size-11 rounded-full"
+                    <ConfirmDelete
+                      title={`Delete "${category.name}"?`}
+                      description="A category that still has collections can't be deleted."
+                      onConfirm={() => handleDelete(category.id)}
                     >
-                      <Trash2 className="!h-5 !w-5" />
-                    </Button>
+                      <Button
+                        variant="destructive"
+                        className="size-11 rounded-full"
+                        title="Delete category"
+                      >
+                        <Trash2 className="!h-5 !w-5" />
+                      </Button>
+                    </ConfirmDelete>
                   </div>
                 </CardContent>
               </Card>

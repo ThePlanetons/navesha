@@ -1,81 +1,99 @@
-export type ImageTarget = {
-  entityId: string;
-  entityKey: "collection_id" | "product_id";
-  uploadUrl: string;
-  createUrl: string;
-};
+import type { ActionResult } from "@/lib/actions/result";
+import { MAX_UPLOAD_BYTES, tooLargeMessage } from "@/lib/upload-limits";
+
+import { type EntityImage, uploadEntityImages } from "./image-actions";
+import type { ImageEntity } from "./image-entity";
 
 /**
- * Uploads images for a collection or a product and returns the created
- * image ids, in the same order as the files.
- * - Collections: the upload route stores the files and creates the image
- *   rows itself, so everything goes in one request.
- * - Products: the upload route only stores a file and returns its URL;
- *   each image row is then created separately (it picks the next sort
- *   order, and makes the first image the thumbnail).
- *
- * mockupIds (optional, one per file) records which mockup each image was
- * generated from.
+ * Each call stays under the global upload limit, so a large selection
+ * goes up as a few calls; each one still uploads and saves its images
+ * together.
  */
-export async function uploadEntityImages(
-  files: File[],
-  { entityId, entityKey, uploadUrl, createUrl }: ImageTarget,
-  mockupIds: (string | null)[] = []
-): Promise<string[]> {
-  if (entityKey === "collection_id") {
+const MAX_BATCH_BYTES = MAX_UPLOAD_BYTES;
+
+export type UploadItem = {
+  file: File;
+  /** The mockup this image was generated from. */
+  mockupId?: string | null;
+  /** An existing image this one replaces (takes its role and position). */
+  replaceId?: string | null;
+};
+
+type Uploaded = { images: EntityImage[]; added: number; replaced: number };
+
+function toBatches(items: UploadItem[]) {
+  const batches: UploadItem[][] = [];
+  let current: UploadItem[] = [];
+  let size = 0;
+
+  for (const item of items) {
+    if (current.length > 0 && size + item.file.size > MAX_BATCH_BYTES) {
+      batches.push(current);
+      current = [];
+      size = 0;
+    }
+
+    current.push(item);
+    size += item.file.size;
+  }
+
+  if (current.length > 0) batches.push(current);
+
+  return batches;
+}
+
+/**
+ * Uploads and saves images for a collection or product. Returns one
+ * combined result, so callers can pass it straight to runAction.
+ */
+export async function uploadImages(
+  entity: ImageEntity,
+  entityId: string,
+  items: UploadItem[]
+): Promise<ActionResult<Uploaded>> {
+  const tooLarge = items.find((item) => item.file.size > MAX_UPLOAD_BYTES);
+
+  if (tooLarge) {
+    return {
+      ok: false,
+      error: tooLargeMessage(tooLarge.file.name),
+    };
+  }
+
+  const total: Uploaded = { images: [], added: 0, replaced: 0 };
+  let message: string | undefined;
+
+  for (const batch of toBatches(items)) {
     const formData = new FormData();
 
-    files.forEach((file, index) => {
+    for (const { file, mockupId, replaceId } of batch) {
       formData.append("file", file);
-      formData.append("mockup_id", mockupIds[index] ?? "");
-    });
-
-    formData.append("collection_id", entityId);
-
-    const response = await fetch(uploadUrl, { method: "POST", body: formData });
-    const result = await response.json();
-
-    if (!response.ok) throw new Error(result.error || "Upload failed");
-
-    return (result.images ?? []).map((image: { id: string }) => image.id);
-  }
-
-  const ids: string[] = [];
-
-  for (const [index, file] of files.entries()) {
-    const formData = new FormData();
-
-    formData.append("file", file);
-
-    const uploadResponse = await fetch(uploadUrl, {
-      method: "POST",
-      body: formData,
-    });
-
-    const uploadResult = await uploadResponse.json();
-
-    if (!uploadResponse.ok) {
-      throw new Error(uploadResult.error || "Upload failed");
+      formData.append("mockup_id", mockupId ?? "");
+      formData.append("replace_id", replaceId ?? "");
     }
 
-    const imageResponse = await fetch(createUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        [entityKey]: entityId,
-        image_url: uploadResult.url,
-        ...(mockupIds[index] && { mockup_id: mockupIds[index] }),
-      }),
-    });
+    const result = await uploadEntityImages(entity, entityId, formData);
 
-    const imageResult = await imageResponse.json();
-
-    if (!imageResponse.ok) {
-      throw new Error(imageResult.error || "Could not save image");
+    if (!result.ok) {
+      // Earlier batches are already saved; say so, so nothing is uploaded twice.
+      return total.images.length > 0
+        ? { ...result, error: `${result.error} (${total.images.length} uploaded before this.)` }
+        : result;
     }
 
-    ids.push(imageResult.data?.id);
+    total.images.push(...result.data.images);
+    total.added += result.data.added;
+    total.replaced += result.data.replaced;
+    message = result.message;
   }
 
-  return ids;
+  const summary = [
+    total.added > 0 && `${total.added} ${total.added === 1 ? "image" : "images"} added`,
+    total.replaced > 0 &&
+      `${total.replaced} ${total.replaced === 1 ? "image" : "images"} replaced`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return { ok: true, data: total, message: summary || message };
 }
