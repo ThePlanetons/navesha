@@ -6,7 +6,6 @@ import Image from "next/image";
 
 import { AlertTriangle, Pencil, Plus, Trash2, } from "lucide-react";
 
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogMedia, AlertDialogTitle, AlertDialogTrigger, } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, } from "@/components/ui/card";
@@ -14,8 +13,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, } from
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
-import { toast } from "sonner";
+import { ConfirmDelete } from "@/components/confirm-delete";
+import { runAction } from "@/lib/actions/run-action";
 
+import { deleteHeroSlide, getHeroSlides } from "./actions";
 import HeroSlideForm from "./hero-slide-form";
 
 export type HeroSlide = {
@@ -40,49 +41,22 @@ export default function HeroSectionsPage() {
   }, []);
 
   const fetchSlides = async () => {
-    try {
-      setLoading(true);
+    const result = await runAction(() => getHeroSlides());
 
-      const response = await fetch(
-        "/api/admin/hero-slides"
-      );
+    if (result.ok) setSlides(result.data);
 
-      const data = await response.json();
-
-      setSlides(data || []);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
-    } finally {
-      setLoading(false);
-    }
+    setLoading(false);
   };
 
   const handleDelete = async (id: string) => {
-    try {
-      const response = await fetch(
-        `/api/admin/hero-slides/${id}`,
-        { method: "DELETE", }
-      );
+    const result = await runAction(() => deleteHeroSlide(id));
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error);
-      }
-
-      setSlides((prev) =>
-        prev.filter((slide) => slide.id !== id)
-      );
-
-      toast.success(result.message);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Something went wrong");
+    if (result.ok) {
+      setSlides((prev) => prev.filter((slide) => slide.id !== id));
     }
-  };
 
-  const nextSortOrder = slides.length > 0
-    ? Math.max(...slides.map((slide) => slide.sort_order)) + 1
-    : 1;
+    return result.ok;
+  };
 
   return (
     <div className="space-y-6">
@@ -120,7 +94,6 @@ export default function HeroSectionsPage() {
 
               <div className="flex-1 overflow-y-auto p-4">
                 <HeroSlideForm
-                  defaultSortOrder={nextSortOrder}
                   onSuccess={(newSlide) => {
                     setSlides((prev) =>
                       [...prev, newSlide].sort(
@@ -177,7 +150,6 @@ export default function HeroSectionsPage() {
 
                 <div className="flex-1 overflow-y-auto p-4">
                   <HeroSlideForm
-                    defaultSortOrder={nextSortOrder}
                     onSuccess={(newSlide) => {
                       setSlides((prev) =>
                         [...prev, newSlide].sort(
@@ -259,18 +231,20 @@ export default function HeroSectionsPage() {
                       {slide.is_active ? "Active" : "Inactive"}
                     </Badge>
                   </div>
+
+                  <div className="absolute right-4 top-4 z-10">
+                    <Badge
+                      variant="secondary"
+                      className="rounded-full border bg-white text-black hover:bg-white"
+                    >
+                      #{slide.sort_order}
+                    </Badge>
+                  </div>
                 </div>
               </div>
 
               <CardContent className="space-y-3 p-4">
-                <div className="flex items-center justify-between">
-                  <div className="inline-flex text-sm">
-                    <div className="text-muted-foreground">Sort Order&nbsp;</div>
-
-                    <div className="font-medium">
-                      {slide.sort_order || 0}
-                    </div>
-                  </div>
+                <div className="flex items-center justify-end">
 
                   <div className="flex items-center gap-2">
                     {/* Edit */}
@@ -328,34 +302,14 @@ export default function HeroSectionsPage() {
                     </Dialog>
 
                     {/* Delete */}
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button size="icon" variant="destructive" className="rounded-xl">
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </AlertDialogTrigger>
-
-                      <AlertDialogContent size="sm">
-                        <AlertDialogHeader>
-                          <AlertDialogMedia className="bg-destructive/10 text-destructive dark:bg-destructive/20 dark:text-destructive">
-                            <Trash2 />
-                          </AlertDialogMedia>
-
-                          <AlertDialogTitle>Delete Slide?</AlertDialogTitle>
-
-                          <AlertDialogDescription>
-                            This action cannot be undone. This will permanently delete this slide.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-
-                        <AlertDialogFooter>
-                          <AlertDialogCancel variant="outline">Cancel</AlertDialogCancel>
-                          <AlertDialogAction variant="destructive" onClick={() => handleDelete(slide.id)}>
-                            Delete
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                    <ConfirmDelete
+                      title="Delete this slide?"
+                      onConfirm={() => handleDelete(slide.id)}
+                    >
+                      <Button size="icon" variant="destructive" className="rounded-xl">
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </ConfirmDelete>
                   </div>
                 </div>
               </CardContent>

@@ -1,8 +1,10 @@
+import { UserError } from "@/lib/actions/result";
 import { createClient } from "@/lib/supabase/server";
 
 /**
  * Throws unless the signed-in user is an admin. Call it first in every
- * server action that uses the service-role client.
+ * admin server action: they use the service-role client, which bypasses
+ * database security rules.
  */
 export async function requireAdmin() {
   const supabase = await createClient();
@@ -11,7 +13,7 @@ export async function requireAdmin() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) throw new Error("Please sign in again");
+  if (!user) throw new UserError("Your session has expired. Please sign in again.");
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -19,5 +21,7 @@ export async function requireAdmin() {
     .eq("id", user.id)
     .single();
 
-  if (profile?.role !== "admin") throw new Error("Only admins can do this");
+  if (profile?.role !== "admin") {
+    throw new UserError("Only admins can do this.");
+  }
 }

@@ -59,19 +59,19 @@ import {
   Size,
 } from "./mockup-compose";
 import PosterLayer from "./poster-layer";
-import { uploadEntityImages } from "./upload-entity-images";
+import { runAction } from "@/lib/actions/run-action";
+
+import { linkImagesToMockups } from "./image-actions";
+import type { ImageEntity } from "./image-entity";
+import { uploadImages } from "./upload-entity-images";
 import { Mockup, PosterArea } from "./type";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mockups: Mockup[];
+  entity: ImageEntity;
   entityId: string;
-  entityKey: "collection_id" | "product_id";
-  createUrl: string;
-  uploadUrl: string;
-  updateBaseUrl: string;
-  deleteBaseUrl: string;
   /** Images the collection/product already has. */
   existingImages: ExistingImage[];
   onComplete?: () => void;
@@ -119,12 +119,8 @@ export default function MockupSelectorDialog({
   open,
   onOpenChange,
   mockups,
+  entity,
   entityId,
-  entityKey,
-  createUrl,
-  uploadUrl,
-  updateBaseUrl,
-  deleteBaseUrl,
   existingImages,
   onComplete,
 }: Props) {
@@ -255,18 +251,6 @@ export default function MockupSelectorDialog({
 
           found[image.id] = mockupId;
           taken.add(mockupId);
-
-          // Save it; if the mockup_id column is not there yet, the link
-          // still works for this session.
-          fetch(`${updateBaseUrl}/${image.id}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              image_role: image.image_role,
-              sort_order: image.sort_order,
-              mockup_id: mockupId,
-            }),
-          }).catch(() => {});
         }
       }
 
@@ -274,9 +258,16 @@ export default function MockupSelectorDialog({
       // as checked and will not be looked at again.
       if (Object.keys(found).length > 0) {
         setDetectedLinks((prev) => ({ ...prev, ...found }));
+
+        // Save the links in one call, silently: this is housekeeping, and
+        // without it the match still works for this session.
+        linkImagesToMockups(
+          entity,
+          Object.entries(found).map(([imageId, mockupId]) => ({ imageId, mockupId }))
+        ).catch(() => {});
       }
     })();
-  }, [open, usable, existingImages, updateBaseUrl]);
+  }, [open, usable, existingImages, entity]);
 
   const usedCount = usable.filter((m) => existingByMockup[m.id]).length;
 
@@ -498,56 +489,21 @@ export default function MockupSelectorDialog({
 
       setProgress("Uploading...");
 
-      const createdIds = await uploadEntityImages(
-        files,
-        { entityId, entityKey, uploadUrl, createUrl },
-        chosen.map((m) => m.id)
-      );
-
       // A new image for an already-used mockup replaces the old one and
-      // takes over its role and position.
-      const replaced = chosen
-        .map((mockup, index) => ({
-          old: existingByMockup[mockup.id],
-          newId: createdIds[index],
-        }))
-        .filter(
-          (r): r is { old: ExistingImage; newId: string } =>
-            !!r.old && !!r.newId
-        );
-
-      if (replaced.length > 0) {
-        setProgress("Replacing old images...");
-
-        for (const { old, newId } of replaced) {
-          const deleteResponse = await fetch(`${deleteBaseUrl}/${old.id}`, {
-            method: "DELETE",
-          });
-
-          if (!deleteResponse.ok) continue;
-
-          await fetch(`${updateBaseUrl}/${newId}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              image_role: old.image_role,
-              sort_order: old.sort_order,
-            }),
-          });
-        }
-      }
-
-      const added = files.length - replaced.length;
-
-      toast.success(
-        [
-          added > 0 && `${added} ${added === 1 ? "image" : "images"} added`,
-          replaced.length > 0 &&
-            `${replaced.length} ${replaced.length === 1 ? "image" : "images"} replaced`,
-        ]
-          .filter(Boolean)
-          .join(", ")
+      // takes over its role and position, in the same call.
+      const result = await runAction(() =>
+        uploadImages(
+          entity,
+          entityId,
+          files.map((file, index) => ({
+            file,
+            mockupId: chosen[index].id,
+            replaceId: existingByMockup[chosen[index].id]?.id,
+          }))
+        )
       );
+
+      if (!result.ok) return;
 
       onComplete?.();
 
@@ -555,8 +511,9 @@ export default function MockupSelectorDialog({
       reset();
       onOpenChange(false);
     } catch (error) {
+      console.error(error);
       toast.error(
-        error instanceof Error ? error.message : "Something went wrong"
+        "Couldn't create the mockup images. Check that the posters are valid images and try again."
       );
     } finally {
       setProgress(null);

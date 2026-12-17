@@ -1,372 +1,296 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { Minus, Plus, Trash2 } from "lucide-react";
-
-import { PosterSize, useCart } from "@/contexts/cart-provider";
+import { AlertTriangle, ArrowRight, Gift, ImageOff, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
-import { Card, CardContent } from "@/components/ui/card";
+import { DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
+import { useCart } from "@/contexts/cart-provider";
+import { cn } from "@/lib/utils";
+import { comparePrice, OFFER, OFFER_GROUP, SHIPPING_AMOUNT, type SizeOffer } from "@/lib/shop";
 
-import { Product } from "../featured-collections/[slug]/_components/collection-products-view";
-import { PosterPrices, usePosterPrices } from "@/contexts/poster-prices-provider";
-import { Separator } from "@/components/ui/separator";
+import { type CartLine, useCartDetails } from "./use-cart-details";
 
 type CartDrawerProps = {
+  /** Closes the drawer (before navigating away). */
   onCheckout: () => void;
 };
 
-export default function CartDrawer({ onCheckout, }: CartDrawerProps) {
+export default function CartDrawer({ onCheckout }: CartDrawerProps) {
   const router = useRouter();
 
-  const { cart, addToCart, decreaseQuantity, removeFromCart, clearCart } = useCart();
+  const { lines, totals, loading, failed, hasUnavailable } = useCartDetails();
 
-  const [products, setProducts] = useState<Product[]>([]);
-
-  const [loading, setLoading] = useState(false);
-
-  const { prices } = usePosterPrices();
-
-  useEffect(() => {
-    const fetchProducts = async () => {
-      try {
-        if (cart.length === 0) {
-          setProducts([]);
-          return;
-        }
-
-        setLoading(true);
-
-        const skus =
-          cart
-            .map(
-              (item) =>
-                item.sku
-            )
-            .join(",");
-
-        const response = await fetch(
-          `/api/landing/checkout/cart?skus=${skus}`
-        );
-
-        const data = await response.json();
-
-        setProducts(data || []);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProducts();
-  }, [cart]);
-
-  const cartItems = useMemo(() => {
-    return cart
-      .map(
-        (cartItem) => {
-          const product = products.find((product) => product.sku === cartItem.sku);
-
-          if (!product) {
-            return null;
-          }
-
-          return {
-            ...cartItem,
-            product,
-          };
-        }
-      )
-      .filter(
-        Boolean
-      ) as {
-        sku: string;
-        size: PosterSize,
-        quantity: number;
-        product: Product;
-      }[];
-  }, [
-    cart,
-    products,
-  ]);
-
-  const quantityBySize = cartItems.reduce(
-    (acc, item) => {
-      acc[item.size] = (acc[item.size] ?? 0) + item.quantity;
-      return acc;
-    },
-    {} as Record<PosterSize, number>
-  );
-
-  const freeBySize = Object.fromEntries(
-    Object.entries(quantityBySize).map(([size, quantity]) => [
-      size,
-      Math.floor(quantity / 5),
-    ])
-  ) as Record<PosterSize, number>;
-
-  const discount = Object.entries(freeBySize).reduce(
-    (total, [size, freeItems]) =>
-      total + freeItems * prices[size as PosterSize],
-    0
-  );
-
-  const subtotal = cartItems.reduce((total, item) => {
-    const price =
-      prices[item.size as keyof PosterPrices];
-
-    return total + price * item.quantity;
-  }, 0);
-
-  const finalSubtotal = subtotal - discount;
+  const go = (href: string) => {
+    onCheckout();
+    router.push(href);
+  };
 
   return (
-    <DrawerContent className="ml-auto flex h-full w-full max-w-md flex-col">
-      <DrawerHeader className="border-b">
-        <DrawerTitle>
-          Shopping Cart
-        </DrawerTitle>
-      </DrawerHeader>
+    <DrawerContent className="ml-auto flex h-full w-full flex-col rounded-none border-l bg-background sm:max-w-md">
+      {/* Header: same close button as the admin dialogs and the size chart */}
+      <div className="border-b px-5 py-4">
+        <div className="flex items-center justify-between gap-4">
+          <DrawerTitle className="text-lg font-bold tracking-tight">Your cart</DrawerTitle>
+          <DrawerClose asChild>
+            <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer bg-gray-100 hover:bg-gray-200">
+              <X />
+              <span className="sr-only">Close cart</span>
+            </Button>
+          </DrawerClose>
+        </div>
+        <DrawerDescription className="text-sm text-muted-foreground">
+          {loading
+            ? "Loading…"
+            : totals.items === 0
+              ? "Nothing here yet"
+              : `${totals.items} ${totals.items === 1 ? "poster" : "posters"}`}
+        </DrawerDescription>
+      </div>
 
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto p-4">
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto px-5 py-4">
         {loading ? (
-          <div className="space-y-4">
-            {Array.from({
-              length: 3,
-            }).map(
-              (
-                _,
-                index
-              ) => (
-                <div
-                  key={
-                    index
-                  }
-                  className="flex gap-3 rounded-2xl border p-3"
-                >
-                  <div className="h-20 w-20 animate-pulse rounded-xl bg-muted" />
-
-                  <div className="flex-1 space-y-2">
-                    <div className="h-4 animate-pulse rounded bg-muted" />
-
-                    <div className="h-4 w-24 animate-pulse rounded bg-muted" />
-
-                    <div className="h-8 w-32 animate-pulse rounded bg-muted" />
-                  </div>
+          <div className="space-y-5">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <div key={index} className="flex gap-4">
+                <div className="aspect-[4/5] w-20 animate-pulse rounded-2xl bg-muted" />
+                <div className="flex-1 space-y-2 pt-1">
+                  <div className="h-4 w-3/4 animate-pulse rounded-full bg-muted" />
+                  <div className="h-3 w-16 animate-pulse rounded-full bg-muted" />
+                  <div className="mt-4 h-9 w-28 animate-pulse rounded-full bg-muted" />
                 </div>
-              )
-            )}
-          </div>
-        ) : cartItems.length === 0 ? (
-          <Card className="rounded-3xl py-0 gap-0 border-dashed">
-            <CardContent className="flex flex-col items-center gap-4 p-8 text-center">
-              <div className="text-4xl">
-                🛒
               </div>
-
-              <h1 className="text-2xl font-bold">
-                Your cart is empty
-              </h1>
-
-              <p className="text-muted-foreground">
-                Add some products before proceeding to checkout.
-              </p>
-
-              <Button
-                onClick={() => {
-                  onCheckout();
-
-                  router.push("/");
-                }}
-                className="rounded-xl"
-              >
-                Continue Shopping
-              </Button>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-4">
-            {cartItems.map(
-              (item) => {
-                const thumbnail = item.product.collection_product_images?.find(
-                  (image) => image.image_role === "thumbnail"
-                )?.image_url;
-
-                const itemPrice = prices[item.size as keyof PosterPrices];
-
-                const itemComparePrice = Math.round(itemPrice * 1.5);
-
-                const compareLineTotal = itemComparePrice * item.quantity;
-
-                const lineTotal = itemPrice * item.quantity;
-
-                return (
-                  <div
-                    key={`${item.sku}-${item.size}`}
-                    className="flex gap-3 rounded-2xl border p-3"
-                  >
-                    <div className="relative h-[6rem] w-24 overflow-hidden rounded-xl bg-muted">
-                      {thumbnail && (
-                        <Image
-                          src={thumbnail}
-                          alt={item.product.name}
-                          fill
-                          className="object-cover"
-                        />
-                      )}
-                    </div>
-
-                    <div className="flex flex-1 flex-col">
-                      <div className="flex items-center justify-between">
-                        <h4 className="line-clamp-2 font-semibold">
-                          {item.product.name}
-                        </h4>
-
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          onClick={() =>
-                            removeFromCart(item.sku, item.size)
-                          }
-                        >
-                          <Trash2 className="h-4 w-4 text-red-500" />
-                        </Button>
-                      </div>
-
-                      <div className="space-y-1">
-                        <p className="text-sm text-muted-foreground">
-                          Size: <span className="font-medium text-foreground">{item.size}</span>
-                        </p>
-                      </div>
-
-                      <div className="mt-auto flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Button
-                            size="icon"
-                            variant="outline"
-                            className="size-8"
-                            onClick={() =>
-                              decreaseQuantity(item.sku, item.size)
-                            }
-                          >
-                            <Minus className="h-4 w-4" />
-                          </Button>
-
-                          <span className="min-w-6 text-center text-sm font-medium">
-                            {item.quantity}
-                          </span>
-
-                          <Button
-                            size="icon"
-                            variant="outline"
-                            className="size-8"
-                            onClick={() =>
-                              addToCart(item.sku, item.size)
-                            }
-                          >
-                            <Plus className="h-4 w-4" />
-                          </Button>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span className="text-muted-foreground text-sm line-through">
-                            ₹{compareLineTotal}
-                          </span>
-
-                          <span className="text-lg font-bold">
-                            ₹{lineTotal}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              }
-            )}
+            ))}
           </div>
+        ) : failed ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
+            <AlertTriangle className="h-8 w-8 text-muted-foreground" />
+            <p className="font-semibold">We couldn&apos;t load your cart</p>
+            <p className="text-sm text-muted-foreground">Check your connection and open the cart again.</p>
+          </div>
+        ) : lines.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center px-4 text-center">
+            <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-red-50 text-red-500">
+              <ShoppingBag className="h-9 w-9" />
+            </div>
+            <h3 className="mt-6 text-xl font-bold tracking-tight">Your cart is empty</h3>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Find posters you love. Every {OFFER.buy + OFFER.free}th poster in the same size is free, in any designs.
+            </p>
+            <button
+              type="button"
+              onClick={() => go("/")}
+              className="mt-8 inline-flex h-11 items-center gap-2 rounded-full bg-red-500 px-6 text-sm font-semibold text-white transition hover:bg-red-600"
+            >
+              Start shopping
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <ul className="divide-y">
+            {lines.map((line) => (
+              <CartItem key={`${line.sku}-${line.size}`} line={line} onNavigate={onCheckout} />
+            ))}
+          </ul>
         )}
       </div>
 
-      {/* Footer */}
-      {cartItems.length >
-        0 && (
-          <div className="space-y-4 border-t p-4">
-            {Object.entries(freeBySize).some(([, free]) => free > 0) && (
-              <div className="rounded-xl border border-green-200 bg-green-50 p-3">
-                <p className="mb-2 text-sm font-semibold text-green-700">
-                  🎉 Buy 4 Get 1 Free Applied
-                </p>
+      {/* Summary */}
+      {!loading && lines.length > 0 && (
+        <div className="space-y-4 border-t bg-muted/30 px-5 pb-5 pt-4">
+          {hasUnavailable && (
+            <p className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              Some posters are no longer available. Remove them to check out.
+            </p>
+          )}
 
-                {Object.entries(freeBySize).map(([size, free]) =>
-                  free > 0 ? (
-                    <p
-                      key={size}
-                      className="text-sm text-green-700"
-                    >
-                      {size}: {free} free poster{free > 1 ? "s" : ""}
-                    </p>
-                  ) : null
-                )}
+          <OfferProgress sizes={totals.sizes} />
+
+          <dl className="space-y-1.5 text-sm">
+            <div className="flex justify-between">
+              <dt className="text-muted-foreground">Subtotal</dt>
+              <dd className="font-medium">₹{totals.subtotal.toLocaleString("en-IN")}</dd>
+            </div>
+            {totals.discount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <dt className="flex items-center gap-1.5">
+                  <Gift className="h-3.5 w-3.5" />
+                  Buy {OFFER.buy}, get {OFFER.free} free
+                </dt>
+                <dd className="font-medium">−₹{totals.discount.toLocaleString("en-IN")}</dd>
               </div>
             )}
+            <div className="flex justify-between">
+              <dt className="text-muted-foreground">Shipping</dt>
+              <dd className="font-medium">₹{SHIPPING_AMOUNT}</dd>
+            </div>
+            <div className="flex items-baseline justify-between border-t pt-3">
+              <dt className="text-base font-semibold">Total</dt>
+              <dd className="text-2xl font-bold tracking-tight">₹{totals.total.toLocaleString("en-IN")}</dd>
+            </div>
+          </dl>
 
-            <div className="space-y-2 text-right">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">
-                  Subtotal
-                </span>
+          <button
+            type="button"
+            disabled={hasUnavailable}
+            onClick={() => go("/checkout")}
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-red-500 font-semibold text-white transition hover:bg-red-600 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50"
+          >
+            Checkout
+            <ArrowRight className="h-4 w-4" />
+          </button>
 
-                <span>
-                  ₹{subtotal.toLocaleString()}
-                </span>
+          <DrawerClose className="w-full text-center text-sm font-medium text-muted-foreground transition hover:text-foreground">
+            Continue shopping
+          </DrawerClose>
+        </div>
+      )}
+    </DrawerContent>
+  );
+}
+
+function CartItem({ line, onNavigate }: { line: CartLine; onNavigate: () => void }) {
+  const { addToCart, decreaseQuantity, removeFromCart } = useCart();
+
+  const remove = () => {
+    removeFromCart(line.sku, line.size);
+
+    toast(`Removed ${line.name}`, {
+      action: { label: "Undo", onClick: () => addToCart(line.sku, line.size, line.quantity) },
+    });
+  };
+
+  const image = (
+    <div className="relative aspect-[4/5] w-20 shrink-0 overflow-hidden rounded-2xl bg-muted ring-1 ring-black/5">
+      {line.image ? (
+        <Image src={line.image} alt={line.name} fill sizes="80px" className="object-cover" />
+      ) : (
+        <div className="flex h-full items-center justify-center text-muted-foreground">
+          <ImageOff className="h-5 w-5" />
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <li className={cn("flex gap-4 py-4 first:pt-0", line.unavailable && "opacity-60")}>
+      {line.href ? (
+        <Link href={line.href} onClick={onNavigate}>
+          {image}
+        </Link>
+      ) : (
+        image
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {line.href ? (
+              <Link href={line.href} onClick={onNavigate} className="line-clamp-2 text-sm font-semibold hover:text-red-600">
+                {line.name}
+              </Link>
+            ) : (
+              <p className="line-clamp-2 text-sm font-semibold">{line.name}</p>
+            )}
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Size {line.size} · ₹{line.price} each
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={remove}
+            aria-label={`Remove ${line.name}`}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-red-50 hover:text-red-600"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+
+        {line.unavailable ? (
+          <p className="mt-2 text-xs font-medium text-amber-700">No longer available</p>
+        ) : (
+          <>
+            <div className="mt-auto flex items-center justify-between pt-3">
+              <div className="flex h-9 items-center rounded-full border bg-background">
+                <button
+                  type="button"
+                  onClick={() => decreaseQuantity(line.sku, line.size)}
+                  aria-label="Decrease quantity"
+                  className="flex h-full w-9 items-center justify-center rounded-l-full transition hover:bg-muted"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <span className="w-7 text-center text-sm font-semibold tabular-nums">{line.quantity}</span>
+                <button
+                  type="button"
+                  onClick={() => addToCart(line.sku, line.size)}
+                  aria-label="Increase quantity"
+                  className="flex h-full w-9 items-center justify-center rounded-r-full transition hover:bg-muted"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
               </div>
 
-              {discount > 0 && (
-                <div className="flex items-center justify-between text-green-600 text-sm">
-                  <span>Buy 4 Get 1 Discount</span>
-
-                  <span>-₹{discount.toLocaleString()}</span>
-                </div>
-              )}
-
-              <Separator />
-
-              <div className="flex items-center justify-between text-lg font-semibold">
-                <span>Total</span>
-
-                <span>₹{finalSubtotal.toLocaleString()}</span>
+              <div className="text-right">
+                <p className="text-xs text-muted-foreground line-through">
+                  ₹{(comparePrice(line.price) * line.quantity).toLocaleString("en-IN")}
+                </p>
+                <p className="font-bold">₹{line.lineTotal.toLocaleString("en-IN")}</p>
               </div>
             </div>
 
-            <Button className="w-full rounded-xl"
-              onClick={() => {
-                onCheckout();
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
 
-                router.push("/checkout");
-              }}
-            >
-              Checkout
-            </Button>
+/** Buy 4, get 1 free, per size across designs: how far each size has got. */
+export function OfferProgress({ sizes }: { sizes: SizeOffer[] }) {
+  if (sizes.length === 0) return null;
 
-            {/* <Button
-              variant="outline"
-              className="w-full rounded-xl"
-              onClick={
-                clearCart
-              }
-            >
-              Clear Cart
-            </Button> */}
+  return (
+    <div className="space-y-2.5 rounded-2xl bg-red-50 p-3.5">
+      <p className="flex items-center gap-2 text-sm font-semibold text-red-700">
+        <Gift className="h-4 w-4" />
+        Buy {OFFER.buy}, get {OFFER.free} free · any designs, same size
+      </p>
+
+      {sizes.map((size) => {
+        const filled = size.count % OFFER_GROUP;
+
+        return (
+          <div key={size.size}>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-neutral-800">
+                {size.size} · {size.count} {size.count === 1 ? "poster" : "posters"}
+              </span>
+              <span className={size.free > 0 ? "font-semibold text-emerald-700" : "text-red-700/80"}>
+                {size.free > 0 && `${size.free} free${filled > 0 ? " · " : ""}`}
+                {filled > 0 || size.free === 0
+                  ? `${size.toNextFree} more for ${size.free > 0 ? "another" : "a free one"}`
+                  : ""}
+              </span>
+            </div>
+            <div className="mt-1.5 flex gap-1" aria-hidden>
+              {Array.from({ length: OFFER_GROUP }).map((_, i) => (
+                <span
+                  key={i}
+                  className={cn("h-1.5 flex-1 rounded-full", i < (filled || (size.free > 0 ? OFFER_GROUP : 0)) ? "bg-red-500" : "bg-red-200")}
+                />
+              ))}
+            </div>
           </div>
-        )
-      }
-    </DrawerContent >
+        );
+      })}
+    </div>
   );
 }

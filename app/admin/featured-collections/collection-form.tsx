@@ -6,8 +6,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 
 import { useForm } from "react-hook-form";
 
-import { z } from "zod";
-
 import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -15,11 +13,10 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLab
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { runAction } from "@/lib/actions/run-action";
 
-type Category = {
-  id: string;
-  name: string;
-};
+import { CollectionCategory, getCategories, saveCollection } from "./actions";
+import { collectionSchema, CollectionInput, toSlug } from "./schemas";
 
 export type PopularCollection = {
   id: string;
@@ -34,27 +31,6 @@ export type PopularCollection = {
   };
 };
 
-const formSchema = z.object({
-  category_id: z.string().uuid(
-    "Please select a category"
-  ),
-  title: z
-    .string()
-    .min(2, "Title is required")
-    .max(150),
-  slug: z
-    .string()
-    .min(2, "Slug is required")
-    .regex(
-      /^[a-z0-9-]+$/,
-      "Only lowercase letters, numbers and hyphens allowed"
-    ),
-  sort_order: z.coerce.number(),
-  is_active: z.boolean(),
-});
-
-type FormValues = z.input<typeof formSchema>;
-
 type CollectionFormProps = {
   initialData?: PopularCollection;
 
@@ -62,7 +38,7 @@ type CollectionFormProps = {
 };
 
 export default function CollectionForm({ initialData, onSuccess, }: CollectionFormProps) {
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<CollectionCategory[]>([]);
 
   const isEdit = !!initialData;
 
@@ -73,8 +49,8 @@ export default function CollectionForm({ initialData, onSuccess, }: CollectionFo
     watch,
     reset,
     formState: { errors, isSubmitting, },
-  } = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
+  } = useForm<CollectionInput>({
+    resolver: zodResolver(collectionSchema),
 
     defaultValues: {
       category_id: initialData?.category_id || "",
@@ -89,71 +65,21 @@ export default function CollectionForm({ initialData, onSuccess, }: CollectionFo
   const selectedCategoryId = watch("category_id");
 
   useEffect(() => {
-    fetchCategories();
+    runAction(() => getCategories()).then((result) => {
+      if (result.ok) setCategories(result.data);
+    });
   }, []);
 
-  const fetchCategories = async () => {
-    try {
-      const response = await fetch(
-        "/api/admin/featured-collections/collection-categories"
-      );
+  const onSubmit = async (values: CollectionInput) => {
+    const result = await runAction(() =>
+      saveCollection(initialData?.id ?? null, values)
+    );
 
-      const data = await response.json();
+    if (!result.ok) return;
 
-      setCategories(data || []);
-    } catch (error) {
-      console.error(error);
-    }
-  };
+    if (!isEdit) reset();
 
-  const generateSlug = (
-    value: string
-  ) => {
-    return value
-      .toLowerCase()
-      .trim()
-      .replace(
-        /[^a-z0-9\s-]/g,
-        ""
-      )
-      .replace(/\s+/g, "-");
-  };
-
-  const onSubmit = async (
-    values: FormValues
-  ) => {
-    try {
-      const response = await fetch(
-        isEdit
-          ? `/api/admin/featured-collections/${initialData.id}`
-          : "/api/admin/featured-collections",
-        {
-          method: isEdit
-            ? "PUT"
-            : "POST",
-
-          headers: {
-            "Content-Type": "application/json",
-          },
-
-          body: JSON.stringify(values),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error);
-      }
-
-      if (!isEdit) {
-        reset();
-      }
-
-      onSuccess?.();
-    } catch (error) {
-      console.error(error);
-    }
+    onSuccess?.();
   };
 
   return (
@@ -172,10 +98,7 @@ export default function CollectionForm({ initialData, onSuccess, }: CollectionFo
               <Select
                 value={selectedCategoryId}
                 onValueChange={(value) =>
-                  setValue(
-                    "category_id",
-                    value
-                  )
+                  setValue("category_id", value, { shouldValidate: true })
                 }
               >
                 <SelectTrigger className="w-full">
@@ -221,7 +144,7 @@ export default function CollectionForm({ initialData, onSuccess, }: CollectionFo
                 onChange={(e) => {
                   const value = e.target.value;
                   setValue("title", value);
-                  setValue("slug", generateSlug(value));
+                  setValue("slug", toSlug(value));
                 }}
               />
 
@@ -261,31 +184,35 @@ export default function CollectionForm({ initialData, onSuccess, }: CollectionFo
             </FieldContent>
           </Field>
 
-          {/* Sort Order */}
-          <Field>
-            <FieldLabel>
-              Sort Order
-            </FieldLabel>
+          {isEdit && (
+            <>
+              {/* Sort Order */}
+              <Field>
+                <FieldLabel>
+                  Sort Order
+                </FieldLabel>
 
-            <FieldContent>
-              <Input
-                type="number"
-                {...register(
-                  "sort_order"
-                )}
-              />
+                <FieldContent>
+                  <Input
+                    type="number"
+                    {...register(
+                      "sort_order"
+                    )}
+                  />
 
-              <FieldDescription className="!mt-0.5">
-                Lower numbers appear first
-              </FieldDescription>
+                  <FieldDescription className="!mt-0.5">
+                    Lower numbers appear first
+                  </FieldDescription>
 
-              {errors.sort_order && (
-                <FieldError>
-                  {errors.sort_order.message}
-                </FieldError>
-              )}
-            </FieldContent>
-          </Field>
+                  {errors.sort_order && (
+                    <FieldError>
+                      {errors.sort_order.message}
+                    </FieldError>
+                  )}
+                </FieldContent>
+              </Field>
+            </>
+          )}
 
           {/* Active Status */}
           <FieldLabel htmlFor="is_active">

@@ -17,9 +17,10 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLab
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 
-import { toast } from "sonner";
-
 import { Mockup } from "./page";
+import { runAction } from "@/lib/actions/run-action";
+import { IMAGE_ACCEPT, MAX_UPLOAD_MB, imageFileError } from "@/lib/upload-limits";
+
 import { createMockup, updateMockup } from "./actions";
 import { nameFromFile } from "./mockup-name";
 
@@ -113,8 +114,10 @@ export default function MockupForm({ initialData, onSuccess }: MockupFormProps) 
   const pickFile = (picked: File | undefined) => {
     if (!picked) return;
 
-    if (!picked.type.startsWith("image/")) {
-      setFileError("Please choose an image file");
+    const problem = imageFileError(picked, false);
+
+    if (problem) {
+      setFileError(problem);
       return;
     }
 
@@ -153,23 +156,15 @@ export default function MockupForm({ initialData, onSuccess }: MockupFormProps) 
       );
     }
 
-    if (isEdit) {
-      formData.append("sort_order", String(values.sort_order));
-      formData.append("is_active", String(values.is_active));
-    }
+    formData.append("is_active", String(values.is_active));
 
-    const result = isEdit
-      ? await updateMockup(initialData.id, formData)
-      : await createMockup(formData);
+    if (isEdit) formData.append("sort_order", String(values.sort_order));
 
-    if (!result.ok) {
-      toast.error(result.error);
-      return;
-    }
+    const result = await runAction(() =>
+      isEdit ? updateMockup(initialData.id, formData) : createMockup(formData)
+    );
 
-    onSuccess?.(result.mockup);
-
-    toast.success(isEdit ? "Mockup updated successfully" : "Mockup created successfully");
+    if (result.ok) onSuccess?.(result.data);
   };
 
   return (
@@ -185,14 +180,14 @@ export default function MockupForm({ initialData, onSuccess }: MockupFormProps) 
             <FieldContent>
               <Input
                 type="file"
-                accept="image/*"
+                accept={IMAGE_ACCEPT}
                 onChange={(e) => pickFile(e.target.files?.[0])}
               />
 
               <FieldDescription className="!mt-0.5">
                 {isEdit
                   ? "Choose a new image only to replace the current one"
-                  : "Uploaded when you create the mockup (max 10 MB)"}
+                  : `Uploaded when you create the mockup (up to ${MAX_UPLOAD_MB} MB)`}
               </FieldDescription>
 
               {fileError && (
@@ -280,7 +275,6 @@ export default function MockupForm({ initialData, onSuccess }: MockupFormProps) 
                         src={imageUrl}
                         alt="Preview"
                         fill
-                        unoptimized={!!previewUrl}
                         className="object-contain"
                       />
                     </div>
@@ -364,29 +358,29 @@ export default function MockupForm({ initialData, onSuccess }: MockupFormProps) 
                   )}
                 </FieldContent>
               </Field>
-
-              {/* Active */}
-              <FieldLabel htmlFor="is_active">
-                <Field orientation="horizontal">
-                  <FieldContent>
-                    <FieldTitle>
-                      Active Status
-                    </FieldTitle>
-
-                    <FieldDescription className="!mt-0.5">
-                      Make this mockup available for use.
-                    </FieldDescription>
-                  </FieldContent>
-
-                  <Switch
-                    id="is_active"
-                    checked={isActive}
-                    onCheckedChange={(checked) => setValue("is_active", checked)}
-                  />
-                </Field>
-              </FieldLabel>
             </>
           )}
+
+          {/* Active */}
+          <FieldLabel htmlFor="is_active">
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldTitle>
+                  Active Status
+                </FieldTitle>
+
+                <FieldDescription className="!mt-0.5">
+                  Make this mockup available for use.
+                </FieldDescription>
+              </FieldContent>
+
+              <Switch
+                id="is_active"
+                checked={isActive}
+                onCheckedChange={(checked) => setValue("is_active", checked)}
+              />
+            </Field>
+          </FieldLabel>
         </FieldGroup>
 
         <div className="flex justify-end">

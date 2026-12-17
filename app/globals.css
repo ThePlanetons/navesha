@@ -283,14 +283,31 @@
   }
 
   100% {
-    transform: translateX(calc(-50% - 0.25rem));
+    transform: translateX(calc(-50% - 0.5rem));
   }
 }
 
 .animate-scroll {
-  animation: scroll 30s linear infinite;
+  animation: scroll 45s linear infinite;
 }
 
 .animate-scroll:hover {
   animation-play-state: paused;
+}
+/* Admin pages print without the sidebar and top bar (e.g. order packing slips). */
+@media print {
+  [data-slot="sidebar-gap"],
+  [data-slot="sidebar-container"],
+  [data-slot="admin-topbar"] {
+    display: none !important;
+  }
+
+  [data-slot="sidebar-wrapper"],
+  [data-slot="sidebar-inset"] {
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
 }

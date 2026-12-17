@@ -4,14 +4,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { toast } from "sonner";
 
-import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { Package2, Plus, } from "lucide-react";
 
-import { ImageIcon, Package2, Pencil, Plus, Trash2, } from "lucide-react";
-
-import { Badge, } from "@/components/ui/badge";
 import { Button, } from "@/components/ui/button";
 import { Card, CardContent, } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, } from "@/components/ui/dialog";
@@ -20,26 +15,16 @@ import { Separator } from "@/components/ui/separator";
 
 import { PopularCollection } from "../../collection-form";
 import CollectionProductForm, { CollectionProduct } from "./collection-product-form";
-import ImagesManager from "../../images-manager";
+import { runAction } from "@/lib/actions/run-action";
+
+import { AdminProductCard } from "../../../products/_components/admin-product-card";
 import { getCollectionWithProducts } from "../actions";
 
 type Props = {
   slug: string;
 };
 
-/** The product's thumbnail, or else its first image by sort order. */
-function coverImage(product: CollectionProduct) {
-  const images = product.collection_product_images ?? [];
-
-  return (
-    images.find((image) => image.image_role === "thumbnail") ??
-    [...images].sort((a, b) => a.sort_order - b.sort_order)[0]
-  )?.image_url;
-}
-
 export default function CollectionProductsPage({ slug, }: Props) {
-  const router = useRouter();
-
   const [collection, setCollection] = useState<PopularCollection | null>(null);
   const [products, setProducts] = useState<CollectionProduct[]>([]);
 
@@ -49,13 +34,11 @@ export default function CollectionProductsPage({ slug, }: Props) {
   // action. Later refreshes keep the current cards on screen instead of
   // flashing the skeleton.
   const fetchProducts = useCallback(async () => {
-    const result = await getCollectionWithProducts(slug);
+    const result = await runAction(() => getCollectionWithProducts(slug));
 
     if (result.ok) {
-      setCollection(result.collection);
-      setProducts(result.products);
-    } else {
-      toast.error(result.error);
+      setCollection(result.data.collection);
+      setProducts(result.data.products);
     }
 
     setLoading(false);
@@ -188,132 +171,16 @@ export default function CollectionProductsPage({ slug, }: Props) {
       {/* Products */}
       {!loading && products.length > 0 && (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {products.map(
-            (product) => (
-              <Card
-                key={product.id}
-                className="rounded-3xl py-0 gap-0 border-dashed cursor-pointer group overflow-hidden border transition-all hover:-translate-y-1 hover:shadow-lg"
-                onClick={() =>
-                  router.push(
-                    `/admin/featured-collections/${product.id}`
-                  )
-                }
-              >
-                {/* Banner */}
-                <div className="relative flex h-56 items-center justify-center overflow-hidden bg-gradient-to-br from-muted to-muted/40">
-                  {coverImage(product) ? (
-                    <Image
-                      src={coverImage(product)!}
-                      alt={product.name}
-                      fill
-                      sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
-                      className="object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                  ) : (
-                    <Package2 className="h-16 w-16 text-muted-foreground/30" />
-                  )}
-
-                  <div className="absolute left-4 top-4">
-                    <Badge variant={product.is_active ? "default" : "secondary"} className="rounded-full">
-                      {product.is_active ? "Active" : "Inactive"}
-                    </Badge>
-                  </div>
-                </div>
-
-                <CardContent className="space-y-4 p-4">
-                  {/* Content */}
-                  <div className="space-y-2">
-                    <div>
-                      <h2 className="line-clamp-1 text-lg font-semibold">
-                        {product.name}
-                      </h2>
-
-                      <p className="text-muted-foreground mt-1 text-sm">
-                        /{product.slug}
-                      </p>
-                    </div>
-
-                    {product.description && (
-                      <p className="text-muted-foreground line-clamp-2 text-sm">
-                        {product.description}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Footer */}
-                  <div className="flex items-center justify-end">
-                    <div className="flex items-center gap-2" onClick={(event) => event.stopPropagation()}>
-                      {/* Edit Product */}
-                      <Dialog>
-                        <DialogTrigger asChild>
-                          <Button variant="outline" className="size-12 rounded-full" onClick={(e) => { e.stopPropagation(); }}>
-                            <Pencil className="!h-6 !w-6" />
-                          </Button>
-                        </DialogTrigger>
-
-                        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 sm:max-w-lg gap-0 [&>button]:top-3 [&>button]:right-4">
-                          <DialogHeader className="shrink-0 px-4 py-3 text-left">
-                            <DialogTitle className="text-xl">
-                              Edit Product
-                            </DialogTitle>
-                          </DialogHeader>
-
-                          <Separator />
-
-                          <div className="flex-1 overflow-y-auto p-4">
-                            <CollectionProductForm
-                              collectionId={collection.id}
-                              initialData={product}
-                              onSuccess={() => {
-                                fetchProducts();
-                              }}
-                            />
-                          </div>
-                        </DialogContent>
-                      </Dialog>
-
-                      {/* Images: refresh the cover when the dialog closes */}
-                      <Dialog onOpenChange={(open) => { if (!open) fetchProducts(); }}>
-                        <DialogTrigger asChild>
-                          <Button variant="outline" className="size-12 rounded-full" onClick={(e) => { e.stopPropagation(); }}>
-                            <ImageIcon className="!h-6 !w-6" />
-                          </Button>
-                        </DialogTrigger>
-
-                        <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 sm:max-w-6xl gap-0 [&>button]:top-3 [&>button]:right-4">
-                          <DialogHeader className="shrink-0 px-4 py-3 text-left">
-                            <DialogTitle className="text-xl">
-                              Manage Product Images
-                            </DialogTitle>
-                          </DialogHeader>
-
-                          <Separator />
-
-                          <div className="flex-1 overflow-y-auto p-4">
-                            <ImagesManager
-                              entityId={product.id}
-                              entityKey="product_id"
-                              title={product.name}
-                              fetchUrl={`/api/admin/featured-collections/collection-products/collection-product-images?product_id=${product.id}`}
-                              createUrl="/api/admin/featured-collections/collection-products/collection-product-images"
-                              uploadUrl="/api/admin/featured-collections/collection-products/collection-product-images/upload"
-                              deleteBaseUrl="/api/admin/featured-collections/collection-products/collection-product-images"
-                              updateBaseUrl="/api/admin/featured-collections/collection-products/collection-product-images"
-                            />
-                          </div>
-                        </DialogContent>
-                      </Dialog>
-
-                      {/* Delete */}
-                      <Button variant="destructive" className="size-12 rounded-full">
-                        <Trash2 className="!h-6 !w-6" />
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )
-          )}
+          {products.map((product) => (
+            <AdminProductCard
+              key={product.id}
+              product={product}
+              onChange={fetchProducts}
+              onDeleted={(id) =>
+                setProducts((prev) => prev.filter((p) => p.id !== id))
+              }
+            />
+          ))}
         </div>
       )}
     </div>

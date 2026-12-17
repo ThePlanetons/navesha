@@ -16,7 +16,9 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar"
 import { ChevronRightIcon } from "lucide-react"
+import { Suspense } from "react"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 
 export function NavMain({
   items,
@@ -56,11 +58,10 @@ export function NavMain({
                 <SidebarMenuSub>
                   {item.items?.map((subItem) => (
                     <SidebarMenuSubItem key={subItem.title}>
-                      <SidebarMenuSubButton asChild>
-                        <Link href={subItem.url}>
-                          <span>{subItem.title}</span>
-                        </Link>
-                      </SidebarMenuSubButton>
+                      {/* The URL is request data, so it is read inside Suspense. */}
+                      <Suspense fallback={<SubLink url={subItem.url} title={subItem.title} />}>
+                        <ActiveSubLink url={subItem.url} title={subItem.title} />
+                      </Suspense>
                     </SidebarMenuSubItem>
                   ))}
                 </SidebarMenuSub>
@@ -71,4 +72,20 @@ export function NavMain({
       </SidebarMenu>
     </SidebarGroup>
   )
+}
+
+function SubLink({ url, title, active = false }: { url: string; title: string; active?: boolean }) {
+  return (
+    <SidebarMenuSubButton asChild isActive={active}>
+      <Link href={url}>
+        <span>{title}</span>
+      </Link>
+    </SidebarMenuSubButton>
+  )
+}
+
+/** A sub-menu link highlighted when it is the current page. */
+function ActiveSubLink({ url, title }: { url: string; title: string }) {
+  const pathname = usePathname()
+  return <SubLink url={url} title={title} active={pathname === url} />
 }

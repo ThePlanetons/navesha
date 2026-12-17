@@ -1,12 +1,8 @@
-// app/admin/featured-collections/categories/collection-category-form.tsx
-
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import { useForm } from "react-hook-form";
-
-import { z } from "zod";
 
 import { Loader2 } from "lucide-react";
 
@@ -14,36 +10,17 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { runAction } from "@/lib/actions/run-action";
 
-const formSchema = z.object({
-  name: z
-    .string()
-    .min(2, "Category name is required"),
-
-  slug: z
-    .string()
-    .min(2, "Slug is required"),
-
-  sort_order: z.coerce.number(),
-
-  is_active: z.boolean(),
-});
-
-type CollectionCategory = {
-  id: string;
-  name: string;
-  slug: string;
-  sort_order?: number;
-  is_active?: boolean;
-};
+import { CollectionCategory, saveCategory } from "../actions";
+import { categorySchema, CategoryInput, toSlug } from "../schemas";
 
 type CollectionCategoryFormProps = {
-  initialData?: CollectionCategory;
+  initialData?: Pick<CollectionCategory, "id" | "name" | "slug"> &
+    Partial<CollectionCategory>;
 
   onSuccess?: () => void;
 };
-
-type FormValues =  z.input<typeof formSchema>;
 
 export default function AddCollectionCategoryForm({ initialData, onSuccess, }: CollectionCategoryFormProps) {
   const isEdit = !!initialData;
@@ -58,8 +35,8 @@ export default function AddCollectionCategoryForm({ initialData, onSuccess, }: C
       isSubmitting,
     },
     reset,
-  } = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
+  } = useForm<CategoryInput>({
+    resolver: zodResolver(categorySchema),
 
     defaultValues: {
       name: initialData?.name || "",
@@ -71,49 +48,16 @@ export default function AddCollectionCategoryForm({ initialData, onSuccess, }: C
 
   const isActive = watch("is_active");
 
-  const generateSlug = (value: string) => {
-    return value
-      .toLowerCase()
-      .trim()
-      .replace(
-        /[^a-z0-9\s-]/g,
-        ""
-      )
-      .replace(/\s+/g, "-");
-  };
+  const onSubmit = async (values: CategoryInput) => {
+    const result = await runAction(() =>
+      saveCategory(initialData?.id ?? null, values)
+    );
 
-  const onSubmit = async (values: FormValues) => {
-    try {
-      const response = await fetch(
-        isEdit
-          ? `/api/admin/featured-collections/collection-categories/${initialData.id}`
-          : "/api/admin/featured-collections/collection-categories",
-        {
-          method: isEdit ? "PUT" : "POST",
+    if (!result.ok) return;
 
-          headers: {
-            "Content-Type": "application/json",
-          },
+    if (!isEdit) reset();
 
-          body: JSON.stringify(values),
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to save category"
-        );
-      }
-
-      if (!isEdit) {
-        reset();
-      }
-
-      onSuccess?.();
-    } catch (error) {
-      console.error(error);
-    }
+    onSuccess?.();
   };
 
   return (
@@ -137,7 +81,7 @@ export default function AddCollectionCategoryForm({ initialData, onSuccess, }: C
 
                   setValue("name", value);
 
-                  setValue("slug", generateSlug(value));
+                  setValue("slug", toSlug(value));
                 }}
               />
 
@@ -179,32 +123,36 @@ export default function AddCollectionCategoryForm({ initialData, onSuccess, }: C
             </FieldContent>
           </Field>
 
-          {/* Sort Order */}
-          <Field>
-            <FieldLabel>
-              Sort Order
-            </FieldLabel>
+          {isEdit && (
+            <>
+              {/* Sort Order */}
+              <Field>
+                <FieldLabel>
+                  Sort Order
+                </FieldLabel>
 
-            <FieldContent>
-              <Input
-                type="number"
-                {...register(
-                  "sort_order"
-                )}
-              />
+                <FieldContent>
+                  <Input
+                    type="number"
+                    {...register(
+                      "sort_order"
+                    )}
+                  />
 
-              <FieldDescription className="!mt-0.5">
-                Lower numbers
-                appear first
-              </FieldDescription>
+                  <FieldDescription className="!mt-0.5">
+                    Lower numbers
+                    appear first
+                  </FieldDescription>
 
-              {errors.sort_order && (
-                <FieldError>
-                  {errors.sort_order.message}
-                </FieldError>
-              )}
-            </FieldContent>
-          </Field>
+                  {errors.sort_order && (
+                    <FieldError>
+                      {errors.sort_order.message}
+                    </FieldError>
+                  )}
+                </FieldContent>
+              </Field>
+            </>
+          )}
 
           {/* Active */}
           <FieldLabel htmlFor="is_active">
