@@ -24,8 +24,13 @@ const NAV = [
   { label: "How it works", href: "/#how-it-works" },
 ];
 
-export default function Navbar({ scrolled }: { scrolled: boolean }) {
-  const pathname = usePathname();
+/** Reads the URL (request data), so it renders inside Suspense. */
+export function NavbarAtPath({ scrolled }: { scrolled: boolean }) {
+  return <Navbar scrolled={scrolled} pathname={usePathname()} />;
+}
+
+/** Without a pathname (while the URL is being read) no link is highlighted. */
+export default function Navbar({ scrolled, pathname = "" }: { scrolled: boolean; pathname?: string }) {
   const { cartCount } = useCart();
 
   const [cartOpen, setCartOpen] = useState(false);

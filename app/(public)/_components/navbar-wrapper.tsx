@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 
 // import TopBanner from "./top-banner";
-import Navbar from "./navbar";
+import Navbar, { NavbarAtPath } from "./navbar";
 
   export default function NavbarWrapper() {
     const [scrolled, setScrolled] = useState(false);
@@ -23,7 +23,9 @@ import Navbar from "./navbar";
       <div className="fixed top-0 left-0 w-full z-50">
         {/* <TopBanner scrolled={scrolled} /> */}
 
-        <Navbar scrolled={scrolled} />
+        <Suspense fallback={<Navbar scrolled={scrolled} />}>
+          <NavbarAtPath scrolled={scrolled} />
+        </Suspense>
       </div>
     );
   }
